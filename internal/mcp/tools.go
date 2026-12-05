@@ -266,8 +266,7 @@ func (b *ToolBackend) ToolDeploy(project, ref, confirmationToken string) (Deploy
 		if berr != nil {
 			base = filepath.Join(os.Getenv("HOME"), ".beacon")
 		}
-		statusPath := filepath.Join(base, cfg.ProjectDir)
-		st := state.NewStatus(statusPath)
+		st := state.NewProjectStatus(base, project)
 		if err := deployProject(cfg, refVal, st); err != nil {
 			return DeployOutput{}, err
 		}

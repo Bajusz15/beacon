@@ -69,8 +69,18 @@ func (c *Client) Run(ctx context.Context) error {
 		return fmt.Errorf("create IPC dir: %w", err)
 	}
 
-	// Start health writer
-	go c.healthLoop(ctx)
+	// Stop and join the health writer before returning, including an early dial
+	// failure or cancellation. Shutdown must not leave filesystem writes behind.
+	healthCtx, stopHealth := context.WithCancel(ctx)
+	healthDone := make(chan struct{})
+	go func() {
+		defer close(healthDone)
+		c.healthLoop(healthCtx)
+	}()
+	defer func() {
+		stopHealth()
+		<-healthDone
+	}()
 
 	attempt := 0
 	for {

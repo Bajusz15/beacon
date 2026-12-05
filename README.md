@@ -610,3 +610,29 @@ The low-level `beacon start` / `init` / `monitor` commands still work for debugg
 ## License
 
 Apache 2.0 — see [LICENSE](./LICENSE)
+
+## Deploy or roll back from Projects
+
+Open `http://localhost:9100`, choose **Projects**, and load your project's GitHub
+tags. Select a tag to deploy, pick an earlier tag to roll back, or redeploy the
+current version. Confirm the project and version before execution. The card shows
+progress, the result, and deployment logs.
+
+A selected tag is pinned so the automatic watcher cannot immediately upgrade a
+rollback. **Resume automatic updates** deploys latest and removes the pin. Pins
+survive agent restarts. Equivalent commands:
+
+```sh
+beacon projects redeploy myapp --tag v1.2.3
+beacon projects redeploy myapp --follow-latest
+```
+
+Private GitHub repositories need a configured Git token with repository read
+access. Credentials stay on the agent. These controls support GitHub-backed Git
+projects, rather than Docker image tag selection. Mutations require the loopback
+dashboard and are protected against cross-site requests; use an SSH port forward
+for remote machines.
+
+Cloning happens before replacing a working checkout. A failed deployment command
+restores that checkout, but does not reverse database migrations or external
+changes made by your deployment script.

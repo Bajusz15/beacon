@@ -19,7 +19,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.26.5'
+        go-version: '1.26.11'
         cache: true
     
     - name: Update dependencies
@@ -38,7 +38,7 @@ jobs:
     
     - name: Create Pull Request
       if: steps.check-changes.outputs.changes == 'true'
-      uses: peter-evans/create-pull-request@v5
+      uses: peter-evans/create-pull-request@v7
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         commit-message: "chore: update dependencies"

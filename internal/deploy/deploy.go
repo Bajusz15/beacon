@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,6 +33,25 @@ func CheckForNewTag(cfg *config.Config, status *state.Status) {
 }
 
 func CheckForNewGitTag(cfg *config.Config, status *state.Status) {
+	unlock, err := lockDeployment(cfg)
+	if err != nil {
+		logger.Infof("Skipping deploy check: %v", err)
+		return
+	}
+	defer unlock()
+	if err := status.Load(); err != nil && !os.IsNotExist(err) {
+		logger.Infof("Cannot read deploy state: %v", err)
+		return
+	}
+	if pin := status.Pinned(); pin != "" {
+		current, _ := status.Get()
+		if current != pin {
+			if err := deployGitUnlocked(cfg, pin, status, nil); err != nil {
+				logger.Infof("Pinned deploy failed: %v", err)
+			}
+		}
+		return
+	}
 	// Get Git token from key manager if token name is specified
 	gitToken, err := getGitToken(cfg)
 	if err != nil {
@@ -62,7 +82,7 @@ func CheckForNewGitTag(cfg *config.Config, status *state.Status) {
 		if latestTag == "" {
 			logger.Infof("No Git tags found. Falling back to default branch for initial deployment...")
 		}
-		err := Deploy(cfg, latestTag, status)
+		err := deployGitUnlocked(cfg, latestTag, status, nil)
 		if err != nil {
 			logger.Infof("Error during initial deployment: %v\n", err)
 			return
@@ -78,21 +98,60 @@ func CheckForNewGitTag(cfg *config.Config, status *state.Status) {
 	}
 
 	logger.Infof("New tag found: %s (prev: %s)\n", latestTag, lastTag)
-	if err := Deploy(cfg, latestTag, status); err != nil {
+	if err := deployGitUnlocked(cfg, latestTag, status, nil); err != nil {
 		logger.Infof("Error deploying: %v\n", err)
 	}
 }
 
 func Deploy(cfg *config.Config, tag string, status *state.Status) error {
+	unlock, err := lockDeployment(cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return deployGitUnlocked(cfg, tag, status, nil)
+}
+func DeployPinned(cfg *config.Config, tag string, status *state.Status) error {
+	if err := ValidateTag(tag); err != nil {
+		return err
+	}
+	unlock, err := lockDeployment(cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return deployGitUnlocked(cfg, tag, status, &tag)
+}
+func FollowLatest(cfg *config.Config, status *state.Status) error {
+	unlock, err := lockDeployment(cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	page, err := ListGitHubTags(context.Background(), cfg, 1)
+	if err != nil {
+		return err
+	}
+	tag := ""
+	if len(page.Tags) > 0 {
+		tag = LatestGitTag(cfg)
+		if tag == "" {
+			return fmt.Errorf("could not resolve latest Git tag")
+		}
+	}
+	unpinned := ""
+	return deployGitUnlocked(cfg, tag, status, &unpinned)
+}
+func deployGitUnlocked(cfg *config.Config, tag string, status *state.Status, pin *string) error {
+	gitToken, err := getGitToken(cfg)
+	if err != nil {
+		return err
+	}
+	setupGitAuth(cfg, gitToken)
 	if tag == "" {
 		logger.Infof("Deploying default branch...\n")
 	} else {
 		logger.Infof("Deploying tag %s...\n", tag)
-	}
-
-	if err := os.RemoveAll(cfg.LocalPath); err != nil {
-		logger.Infof("Error removing local path %s: %v\n", cfg.LocalPath, err)
-		return err
 	}
 
 	parentDir := filepath.Dir(cfg.LocalPath)
@@ -101,7 +160,15 @@ func Deploy(cfg *config.Config, tag string, status *state.Status) error {
 		return err
 	}
 
-	repoURL := authenticatedRepoURL(cfg.RepoURL, cfg.GitToken)
+	staged, err := os.MkdirTemp(parentDir, ".beacon-stage-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(staged) }()
+	if err := os.Chmod(staged, 0755); err != nil {
+		return err
+	}
+	repoURL := authenticatedRepoURL(cfg.RepoURL, gitToken)
 
 	// Clone the repository
 	// Set working directory to parentDir to avoid "Unable to read current working directory" errors
@@ -109,10 +176,10 @@ func Deploy(cfg *config.Config, tag string, status *state.Status) error {
 	var stderr strings.Builder
 	if tag == "" {
 		// Clone default branch
-		cloneCmd = exec.Command("git", "clone", repoURL, cfg.LocalPath)
+		cloneCmd = exec.Command("git", "clone", repoURL, staged)
 	} else {
 		// Clone specific tag
-		cloneCmd = exec.Command("git", "clone", "--branch", tag, repoURL, cfg.LocalPath)
+		cloneCmd = exec.Command("git", "clone", "--branch", tag, repoURL, staged)
 	}
 	cloneCmd.Dir = parentDir // Set working directory to parent to avoid CWD issues
 	cloneCmd.Stderr = &stderr
@@ -130,8 +197,22 @@ func Deploy(cfg *config.Config, tag string, status *state.Status) error {
 		}
 		return err
 	}
+	// A branch can share a tag's name. Resolve the exact tag before running code.
+	if tag != "" {
+		checkout := exec.Command("git", "checkout", "--detach", "refs/tags/"+tag)
+		checkout.Dir = staged
+		if err := checkout.Run(); err != nil {
+			return fmt.Errorf("check out selected tag: %w", err)
+		}
+	}
 	// Successful clone — clear credential errors
 	ClearCredentialErrors(stateBaseDir(), filepath.Base(cfg.LocalPath))
+
+	rollback, commit, err := swapCheckout(staged, cfg.LocalPath)
+	if err != nil {
+		return err
+	}
+	defer rollback()
 
 	// Execute deploy command if specified
 	if cfg.DeployCommand != "" {
@@ -164,7 +245,10 @@ func Deploy(cfg *config.Config, tag string, status *state.Status) error {
 	if tag == "" {
 		tagToStore = "default"
 	}
-	status.Set(tagToStore, time.Now())
+	if err := status.RecordDeployment(tagToStore, time.Now(), pin); err != nil {
+		return fmt.Errorf("persist deployment state: %w", err)
+	}
+	commit()
 
 	if tag == "" {
 		logger.Infof("Deployment of default branch complete.\n")
@@ -177,6 +261,11 @@ func Deploy(cfg *config.Config, tag string, status *state.Status) error {
 // DeployBranch does a shallow clone of the given branch and runs the deploy command.
 // The stored status marker is the commit SHA so callers can tell exactly what was deployed.
 func DeployBranch(cfg *config.Config, branch string, status *state.Status) error {
+	unlock, err := lockDeployment(cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	gitToken, err := getGitToken(cfg)
 	if err != nil {
 		logger.Infof("Failed to get Git token: %v", err)
@@ -408,4 +497,41 @@ func stateBaseDir() string {
 		return filepath.Join(os.Getenv("HOME"), ".beacon", "state")
 	}
 	return filepath.Join(base, "state")
+}
+
+// swapCheckout retains the previous checkout until the configured command succeeds.
+func swapCheckout(staged, target string) (func(), func(), error) {
+	backup := ""
+	if _, err := os.Lstat(target); err == nil {
+		backup, err = os.MkdirTemp(filepath.Dir(target), ".beacon-previous-")
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := os.Remove(backup); err != nil {
+			return nil, nil, err
+		}
+		if err := os.Rename(target, backup); err != nil {
+			return nil, nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, nil, err
+	}
+	committed := false
+	rollback := func() {
+		if !committed {
+			_ = os.RemoveAll(target)
+			if backup != "" {
+				if err := os.Rename(backup, target); err != nil {
+					logger.Infof("Could not restore checkout from %s: %v", backup, err)
+				}
+			}
+		} else if backup != "" {
+			_ = os.RemoveAll(backup)
+		}
+	}
+	if err := os.Rename(staged, target); err != nil {
+		rollback()
+		return nil, nil, err
+	}
+	return rollback, func() { committed = true }, nil
 }

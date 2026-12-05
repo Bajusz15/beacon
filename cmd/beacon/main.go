@@ -423,8 +423,11 @@ func runDeploy() {
 	cfg := config.Load()
 
 	// Create data directory for persistence
-	statusStorage := filepath.Join(os.Getenv("HOME"), ".beacon", cfg.ProjectDir)
-	status := state.NewStatus(statusStorage)
+	base, err := config.BeaconHomeDir()
+	if err != nil {
+		logger.Fatalf("Beacon home: %v", err)
+	}
+	status := state.NewProjectStatus(base, cfg.ProjectName)
 
 	// Start HTTP status/metrics endpoint
 	go server.StartHTTPServer(cfg, status)
