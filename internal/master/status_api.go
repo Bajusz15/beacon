@@ -406,11 +406,15 @@ func projectConfigFromEnv(values map[string]string) projectConfigView {
 	if deploymentType == "" {
 		deploymentType = "git"
 	}
+	command := values["BEACON_DEPLOY_CMD"]
+	if command == "" {
+		command = values["BEACON_DEPLOY_COMMAND"]
+	}
 	return projectConfigView{
 		DeploymentType: deploymentType,
 		RepoURL:        redactString(values["BEACON_REPO_URL"]),
 		LocalPath:      os.ExpandEnv(values["BEACON_LOCAL_PATH"]),
-		DeployCommand:  values["BEACON_DEPLOY_CMD"],
+		DeployCommand:  command,
 		ProjectEnv:     values["BEACON_PROJECT_ENV"],
 		SecureEnvPath:  os.ExpandEnv(values["BEACON_SECURE_ENV_PATH"]),
 	}

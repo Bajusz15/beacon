@@ -28,17 +28,23 @@ type ChildProcess struct {
 	StartedAt  time.Time
 	Restarts   int
 	Failed     bool // Set to true if max restarts exceeded
+	Deployment bool
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
 }
 
 // ProcessManager manages child agent processes.
 type ProcessManager struct {
-	mu       sync.RWMutex
-	children map[string]*ChildProcess
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	ipcBase  string
-	eventLog *EventLog // may be nil; set by Run() after construction
+	mu          sync.RWMutex
+	children    map[string]*ChildProcess
+	deployments map[string]*ChildProcess
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	ipcBase     string
+	eventLog    *EventLog // may be nil; set by Run() after construction
+	command     func(context.Context, string, ...string) *exec.Cmd
 }
 
 // NewProcessManager creates a new process manager.
@@ -51,10 +57,11 @@ func NewProcessManager(ctx context.Context) (*ProcessManager, error) {
 	childCtx, cancel := context.WithCancel(ctx)
 
 	return &ProcessManager{
-		children: make(map[string]*ChildProcess),
-		ctx:      childCtx,
-		cancel:   cancel,
-		ipcBase:  ipcBase,
+		children:    make(map[string]*ChildProcess),
+		deployments: make(map[string]*ChildProcess),
+		ctx:         childCtx,
+		cancel:      cancel,
+		ipcBase:     ipcBase,
 	}, nil
 }
 
@@ -106,9 +113,12 @@ func (pm *ProcessManager) Spawn(project identity.ProjectConfig) error {
 		ProjectID:  project.ID,
 		ConfigPath: project.ConfigPath,
 		IPCDir:     ipcDir,
+		done:       make(chan struct{}),
 	}
+	child.ctx, child.cancel = context.WithCancel(pm.ctx)
 
 	if err := pm.spawnChild(child); err != nil {
+		child.cancel()
 		return err
 	}
 
@@ -130,11 +140,22 @@ func (pm *ProcessManager) spawnChild(child *ChildProcess) error {
 		return fmt.Errorf("get executable path: %w", err)
 	}
 
-	cmd := exec.CommandContext(pm.ctx, execPath, "agent",
+	command := pm.command
+	if command == nil {
+		command = exec.CommandContext
+	}
+	args := []string{"agent",
 		"--project-id", child.ProjectID,
 		"--config", child.ConfigPath,
 		"--ipc-dir", child.IPCDir,
-	)
+	}
+	if child.Deployment {
+		args = []string{"deploy", "--project", child.ProjectID, "--managed"}
+	}
+	cmd := command(child.ctx, execPath, args...)
+	if child.Deployment {
+		prepareDeploymentProcess(cmd)
+	}
 
 	// Inherit stdout/stderr for logging
 	cmd.Stdout = os.Stdout
@@ -153,6 +174,7 @@ func (pm *ProcessManager) spawnChild(child *ChildProcess) error {
 // watchChild watches a child process and restarts it on crash.
 func (pm *ProcessManager) watchChild(child *ChildProcess) {
 	defer pm.wg.Done()
+	defer close(child.done)
 
 	for {
 		// Wait for the process to exit
@@ -160,7 +182,7 @@ func (pm *ProcessManager) watchChild(child *ChildProcess) {
 
 		// Check if we're shutting down
 		select {
-		case <-pm.ctx.Done():
+		case <-child.ctx.Done():
 			logger.Infof("Project %s exited during shutdown", child.ProjectID)
 			return
 		default:
@@ -194,13 +216,17 @@ func (pm *ProcessManager) watchChild(child *ChildProcess) {
 
 		// Wait for backoff
 		select {
-		case <-pm.ctx.Done():
+		case <-child.ctx.Done():
 			return
 		case <-time.After(backoff):
 		}
 
 		// Respawn
 		pm.mu.Lock()
+		if child.ctx.Err() != nil {
+			pm.mu.Unlock()
+			return
+		}
 		if err := pm.spawnChild(child); err != nil {
 			logger.Infof("Failed to restart project %s: %v", child.ProjectID, err)
 			child.Failed = true

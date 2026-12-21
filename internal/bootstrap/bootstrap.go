@@ -1,18 +1,20 @@
 package bootstrap
 
 import (
-	"bufio"
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strings"
 	"text/template"
+	"time"
 
 	"beacon/internal/config"
 	"beacon/internal/identity"
+	"beacon/internal/master"
 	"beacon/internal/projects"
-	"beacon/internal/systemd"
 	"beacon/internal/util"
 
 	"github.com/spf13/cobra"
@@ -53,7 +55,8 @@ type BootstrapConfig struct {
 	SecureEnvPath    string `yaml:"secure_env_path"`
 	User             string `yaml:"user"`
 	WorkingDir       string `yaml:"working_dir"`
-	UseSystemService bool   `yaml:"use_system_service"`
+	UseSystemService bool   `yaml:"use_system_service"` // Deprecated; bootstrap installs no units.
+	StartDeployment  *bool  `yaml:"start_deployment,omitempty"`
 
 	// Machine-wide master agent (~/.beacon/config.yaml). Written on first bootstrap if missing.
 	CloudReportingEnabled *bool `yaml:"cloud_reporting_enabled,omitempty"`
@@ -61,29 +64,28 @@ type BootstrapConfig struct {
 
 // BootstrapManager manages the bootstrap process using unified configuration
 type BootstrapManager struct {
-	paths          *config.BeaconPaths
-	serviceManager *systemd.ServiceManager
+	paths         *config.BeaconPaths
+	masterRunning func() bool
+	startMaster   func() error
 }
 
-// NewBootstrapManager creates a new BootstrapManager
-func NewBootstrapManager(useSystemService bool) (*BootstrapManager, error) {
+// NewBootstrapManager prepares project registration. The legacy scope argument is
+// retained for callers, but bootstrap never creates a systemd unit.
+func NewBootstrapManager(_ bool) (*BootstrapManager, error) {
 	paths, err := config.NewBeaconPaths()
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize paths: %v", err)
+		return nil, fmt.Errorf("failed to initialize paths: %w", err)
 	}
-
-	var serviceType systemd.ServiceType
-	if useSystemService {
-		serviceType = systemd.SystemService
-	} else {
-		serviceType = systemd.UserService
-	}
-
-	serviceManager := systemd.NewServiceManager(serviceType)
-
 	return &BootstrapManager{
-		paths:          paths,
-		serviceManager: serviceManager,
+		paths:         paths,
+		masterRunning: func() bool { return master.RunningInstancePID() > 0 },
+		startMaster: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			command := exec.CommandContext(ctx, resolveBeaconExecutable(), "start")
+			command.Stdout, command.Stderr = os.Stdout, os.Stderr
+			return command.Run()
+		},
 	}, nil
 }
 
@@ -133,29 +135,7 @@ func (bm *BootstrapManager) BootstrapProject(projectName string, skipSystemd boo
 		}
 	}
 
-	// Create systemd service if requested and available
-	systemdCreated := false
-	if !skipSystemd && bm.serviceManager.IsAvailable() {
-		if err := bm.createSystemdService(config); err != nil {
-			fmt.Printf("Warning: Failed to create systemd service: %v\n", err)
-		} else {
-			systemdCreated = true
-		}
-	}
-
-	// Register project in inventory
-	bm.addProjectToInventory(config)
-
-	if err := identity.AppendProjectIfMissing(config.ProjectName, bm.paths.GetProjectMonitorFile(config.ProjectName)); err != nil {
-		fmt.Printf("Warning: could not add project to master config: %v\n", err)
-	}
-
-	// Display success message
-	bm.displaySuccessMessage(config, systemdCreated)
-
-	bm.tryInstallMasterSystemd(skipSystemd)
-
-	return nil
+	return bm.registerWithMaster(config, true)
 }
 
 // BootstrapProjectFromConfig bootstraps a project using a configuration file
@@ -163,6 +143,10 @@ func (bm *BootstrapManager) BootstrapProjectFromConfig(projectName, configFile s
 	// Validate project name
 	if err := bm.paths.ValidateProjectName(projectName); err != nil {
 		return fmt.Errorf("invalid project name: %v", err)
+	}
+
+	if bm.paths.ProjectExists(projectName) {
+		return fmt.Errorf("project '%s' already exists", projectName)
 	}
 
 	// Load configuration from file
@@ -177,6 +161,12 @@ func (bm *BootstrapManager) BootstrapProjectFromConfig(projectName, configFile s
 	// Set working directory if not specified
 	if config.WorkingDir == "" {
 		config.WorkingDir = bm.paths.GetProjectWorkingDir(projectName)
+	}
+	if config.LocalPath == "" {
+		config.LocalPath = config.WorkingDir
+	}
+	if config.DeploymentType == "" {
+		config.DeploymentType = "git"
 	}
 
 	if err := bm.paths.EnsureDirectories(); err != nil {
@@ -205,38 +195,15 @@ func (bm *BootstrapManager) BootstrapProjectFromConfig(projectName, configFile s
 		}
 	}
 
-	// Create systemd service if requested and available
-	systemdCreated := false
-	if !skipSystemd && bm.serviceManager.IsAvailable() {
-		if err := bm.createSystemdService(config); err != nil {
-			fmt.Printf("Warning: Failed to create systemd service: %v\n", err)
-		} else {
-			systemdCreated = true
-		}
-	}
-
-	// Register project in inventory
-	bm.addProjectToInventory(config)
-
-	if err := identity.AppendProjectIfMissing(config.ProjectName, bm.paths.GetProjectMonitorFile(config.ProjectName)); err != nil {
-		fmt.Printf("Warning: could not add project to master config: %v\n", err)
-	}
-
-	// Display success message
-	bm.displaySuccessMessage(config, systemdCreated)
-
-	bm.tryInstallMasterSystemd(skipSystemd)
-
-	return nil
+	return bm.registerWithMaster(config, false)
 }
 
 // addProjectToInventory adds or updates the project in projects.json
-func (bm *BootstrapManager) addProjectToInventory(config *BootstrapConfig) {
+func (bm *BootstrapManager) addProjectToInventory(config *BootstrapConfig) error {
 	invPath := bm.paths.GetProjectsFilePath()
 	inv, err := projects.LoadInventory(invPath)
 	if err != nil {
-		fmt.Printf("Warning: Failed to load project inventory: %v\n", err)
-		return
+		return fmt.Errorf("load project inventory: %w", err)
 	}
 	location := filepath.Clean(os.ExpandEnv(config.LocalPath))
 	if abs, err := filepath.Abs(location); err == nil {
@@ -245,8 +212,9 @@ func (bm *BootstrapManager) addProjectToInventory(config *BootstrapConfig) {
 	configDir := bm.paths.GetProjectConfigDir(config.ProjectName)
 	projects.AddProject(inv, config.ProjectName, location, configDir)
 	if err := projects.SaveInventory(invPath, inv); err != nil {
-		fmt.Printf("Warning: Failed to save project inventory: %v\n", err)
+		return fmt.Errorf("save project inventory: %w", err)
 	}
+	return nil
 }
 
 // loadConfigFromFile loads bootstrap configuration from a YAML file
@@ -278,16 +246,15 @@ func (bm *BootstrapManager) collectConfiguration(projectName string) (*Bootstrap
 	}
 
 	config := &BootstrapConfig{
-		ProjectName:      projectName,
-		DeploymentType:   deploymentType,
-		LocalPath:        promptForInput("Enter local deployment path", bm.paths.GetProjectWorkingDir(projectName)),
-		DeployCommand:    promptForInput("Enter deploy command (optional)", ""),
-		PollInterval:     promptForInput("Enter polling interval", "60s"),
-		Port:             promptForInput("Enter HTTP server port", "8080"),
-		SecureEnvPath:    promptForInput("Enter secure environment file path (optional)", fmt.Sprintf("/etc/beacon/%s.env", projectName)),
-		User:             currentUser.Username,
-		WorkingDir:       bm.paths.GetProjectWorkingDir(projectName),
-		UseSystemService: bm.serviceManager != nil && bm.serviceManager.IsAvailable(),
+		ProjectName:    projectName,
+		DeploymentType: deploymentType,
+		LocalPath:      promptForInput("Enter local deployment path", bm.paths.GetProjectWorkingDir(projectName)),
+		DeployCommand:  promptForInput("Enter deploy command (optional)", ""),
+		PollInterval:   promptForInput("Enter polling interval", "60s"),
+		Port:           promptForInput("Enter HTTP server port", "8080"),
+		SecureEnvPath:  promptForInput("Enter secure environment file path (optional)", ""),
+		User:           currentUser.Username,
+		WorkingDir:     bm.paths.GetProjectWorkingDir(projectName),
 	}
 
 	// Collect deployment-specific configuration
@@ -381,78 +348,61 @@ func (bm *BootstrapManager) createDockerImagesConfig(config *BootstrapConfig) er
 	return nil
 }
 
-// createSystemdService creates a systemd service for the project
-func (bm *BootstrapManager) createSystemdService(config *BootstrapConfig) error {
-	serviceConfig := systemd.GetDefaultServiceConfig(
-		config.ProjectName,
-		bm.paths.GetProjectEnvFile(config.ProjectName),
-		config.WorkingDir,
-	)
-
-	if err := bm.serviceManager.CreateService(serviceConfig); err != nil {
-		return fmt.Errorf("failed to create service: %v", err)
+// registerWithMaster commits execution intent last, after all project files exist.
+func (bm *BootstrapManager) registerWithMaster(config *BootstrapConfig, interactive bool) error {
+	deploy := true
+	if config.StartDeployment != nil {
+		deploy = *config.StartDeployment
+	} else if interactive {
+		deploy = promptYesNo("Start deployment now?")
 	}
-
-	if err := bm.serviceManager.ReloadDaemon(); err != nil {
-		return fmt.Errorf("failed to reload daemon: %v", err)
+	var legacyUnits []string
+	for _, system := range []bool{false, true} {
+		if path := bm.paths.GetSystemdServiceFile(config.ProjectName, system); fileExists(path) {
+			legacyUnits = append(legacyUnits, path)
+		}
 	}
-
-	// Get service path for display
-	servicePath := bm.paths.GetSystemdServiceFile(config.ProjectName, config.UseSystemService)
-	fmt.Printf("✅ Created systemd service: %s\n", servicePath)
+	blockedByLegacy := deploy && len(legacyUnits) > 0
+	if blockedByLegacy {
+		deploy = false // never race a legacy supervisor while registering intent
+	}
+	if err := bm.addProjectToInventory(config); err != nil {
+		return err
+	}
+	if err := identity.RegisterBootstrapProject(config.ProjectName, bm.paths.GetProjectMonitorFile(config.ProjectName), deploy); err != nil {
+		return fmt.Errorf("register project with master: %w", err)
+	}
+	fmt.Printf("\n✅ Project %s registered with the master\n", config.ProjectName)
+	fmt.Printf("📂 Config: %s\n", bm.paths.GetProjectConfigDir(config.ProjectName))
+	fmt.Printf("📄 Environment: %s\n", bm.paths.GetProjectEnvFile(config.ProjectName))
+	if blockedByLegacy {
+		return fmt.Errorf("project registered without deployment: legacy units exist at %s; stop/disable them, then set this project's deployment_enabled to true in config.yaml", strings.Join(legacyUnits, ", "))
+	}
+	if deploy {
+		if !bm.masterRunning() {
+			if err := bm.startMaster(); err != nil {
+				return fmt.Errorf("project registered; deployment pending because the master could not start: %w; run `beacon start`", err)
+			}
+		}
+		fmt.Println("✅ Deployment requested — the master will start its watcher on project reload (within 2 seconds).")
+		fmt.Println("   Deployment is asynchronous; use `beacon status` and the local Projects dashboard to check the result.")
+	} else {
+		fmt.Println("Deployment not started. Use `beacon projects redeploy " + config.ProjectName + "` when ready.")
+		if !bm.masterRunning() {
+			fmt.Println("Run `beacon start` to start the master and local dashboard.")
+		}
+	}
+	fmt.Printf("Add project health checks at: %s (the master picks them up automatically).\n", bm.paths.GetProjectMonitorFile(config.ProjectName))
+	fmt.Println("For boot persistence, install the master explicitly with `beacon service install`.")
+	if len(legacyUnits) > 0 {
+		fmt.Printf("Legacy deployment units remain at %s; stop/disable them before enabling master-owned deployment.\n", strings.Join(legacyUnits, ", "))
+	}
 	return nil
 }
 
-// displaySuccessMessage displays a success message with next steps
-func (bm *BootstrapManager) displaySuccessMessage(config *BootstrapConfig, systemdCreated bool) {
-	fmt.Println("\n🎉 Project bootstrapped successfully!")
-	fmt.Println()
-	fmt.Printf("📁 Project: %s\n", config.ProjectName)
-	fmt.Printf("📂 Config: %s\n", bm.paths.GetProjectConfigDir(config.ProjectName))
-	fmt.Printf("📂 Working: %s\n", config.WorkingDir)
-	fmt.Printf("📄 Environment: %s\n", bm.paths.GetProjectEnvFile(config.ProjectName))
-	fmt.Println()
-	fmt.Println("Next steps:")
-	fmt.Println("1. Review and edit the environment file if needed")
-	if systemdCreated {
-		fmt.Println("2. Start the deployment service (this will clone the repo and run your deploy command):")
-		fmt.Printf("   systemctl --user start beacon@%s\n", config.ProjectName)
-		fmt.Println("3. Check if deployment succeeded:")
-		fmt.Printf("   # Verify the repository was cloned to: %s\n", config.WorkingDir)
-		if config.DeployCommand != "" {
-			fmt.Printf("   # Check if deploy command ran: %s\n", config.DeployCommand)
-		}
-		fmt.Printf("   systemctl --user status beacon@%s\n", config.ProjectName)
-		fmt.Println("4. Add health checks (monitor config) for this project:")
-		fmt.Printf("   cp beacon.monitor.example.yml %s\n", bm.paths.GetProjectMonitorFile(config.ProjectName))
-		fmt.Println("   # Optional: beacon setup-wizard generates a monitor YAML elsewhere — copy or merge checks into the path above.")
-		fmt.Println("5. Run the master agent (spawns child agents per project; local dashboard):")
-		fmt.Println("   beacon start")
-		fmt.Println("   # In another terminal: beacon status")
-		fmt.Println("6. Debug a single project’s monitor without the master (optional):")
-		fmt.Printf("   beacon monitor -f %s\n", bm.paths.GetProjectMonitorFile(config.ProjectName))
-	} else {
-		fmt.Println("2. Verify deployment succeeded:")
-		fmt.Printf("   # Check if repository was cloned to: %s\n", config.WorkingDir)
-		if config.DeployCommand != "" {
-			fmt.Printf("   # Verify deploy command completed: %s\n", config.DeployCommand)
-		}
-		fmt.Println("3. Add health checks (monitor config):")
-		fmt.Printf("   cp beacon.monitor.example.yml %s\n", bm.paths.GetProjectMonitorFile(config.ProjectName))
-		fmt.Println("4. Run the master agent:")
-		fmt.Println("   beacon start")
-		fmt.Println("5. Optional — debug monitor only:")
-		fmt.Printf("   beacon monitor -f %s\n", bm.paths.GetProjectMonitorFile(config.ProjectName))
-	}
-	fmt.Println()
-	fmt.Println("💡 Tip: Use 'beacon --help' to see all available commands")
-	uc, _ := identity.LoadUserConfig()
-	if uc != nil && uc.CloudReportingEnabled {
-		fmt.Println()
-		fmt.Println("Cloud (optional): add BeaconInfra API key, then restart the master:")
-		fmt.Println("  beacon cloud login              # or: beacon init first, then cloud later")
-		fmt.Println("  systemctl --user restart beacon-master.service")
-	}
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func (bm *BootstrapManager) ensureGlobalCloudSettings(interactive bool, bc *BootstrapConfig) error {
@@ -471,7 +421,7 @@ func (bm *BootstrapManager) ensureGlobalCloudSettings(interactive bool, bc *Boot
 	if bc != nil && bc.CloudReportingEnabled != nil {
 		enabled = *bc.CloudReportingEnabled
 	} else if interactive && term.IsTerminal(int(os.Stdin.Fd())) {
-		enabled = promptYesNo("Send this host's health status to Beacon cloud?", true)
+		enabled = promptYesNo("Send this host's health status to Beacon cloud?")
 	}
 	if err := identity.MergeBootstrapCloudOnly(enabled); err != nil {
 		return err
@@ -480,53 +430,40 @@ func (bm *BootstrapManager) ensureGlobalCloudSettings(interactive bool, bc *Boot
 	return nil
 }
 
-func promptYesNo(prompt string, defaultYes bool) bool {
-	defShow := "Y/n"
-	if !defaultYes {
-		defShow = "y/N"
+func promptYesNo(prompt string) bool {
+	for {
+		fmt.Printf("%s [Y/n]: ", prompt)
+		line := strings.ToLower(strings.TrimSpace(readInputLine()))
+		switch line {
+		case "":
+			return true
+		case "y", "yes":
+			return true
+		case "n", "no":
+			return false
+		default:
+			fmt.Println("Please answer yes or no.")
+		}
 	}
-	fmt.Printf("%s [%s]: ", prompt, defShow)
-	reader := bufio.NewReader(os.Stdin)
-	line, _ := reader.ReadString('\n')
-	line = strings.TrimSpace(strings.ToLower(line))
-	if line == "" {
-		return defaultYes
-	}
-	return line == "y" || line == "yes"
 }
 
-func (bm *BootstrapManager) tryInstallMasterSystemd(skipSystemd bool) {
-	if skipSystemd || bm.serviceManager == nil || !bm.serviceManager.IsAvailable() {
-		return
+// Read one line without consuming subsequent answers pasted into stdin.
+func readInputLine() string {
+	var line strings.Builder
+	var b [1]byte
+	for {
+		n, err := os.Stdin.Read(b[:])
+		if n > 0 {
+			if b[0] == '\n' {
+				break
+			}
+			line.WriteByte(b[0])
+		}
+		if err != nil {
+			break
+		}
 	}
-	uc, err := identity.LoadUserConfig()
-	if err != nil || uc == nil || !uc.CloudReportingEnabled {
-		return
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		fmt.Printf("Warning: cannot install beacon-master.service: no home directory\n")
-		return
-	}
-	exe := resolveBeaconExecutable()
-	execLine := fmt.Sprintf("%s start --foreground", exe)
-	if err := bm.serviceManager.CreateMasterService(execLine, home); err != nil {
-		fmt.Printf("Warning: beacon-master.service: %v\n", err)
-		return
-	}
-	if err := bm.serviceManager.ReloadDaemon(); err != nil {
-		fmt.Printf("Warning: systemd daemon-reload: %v\n", err)
-		return
-	}
-	if err := bm.serviceManager.EnableMasterService(); err != nil {
-		fmt.Printf("Warning: systemctl enable beacon-master: %v\n", err)
-		return
-	}
-	if err := bm.serviceManager.StartMasterService(); err != nil {
-		fmt.Printf("Warning: systemctl start beacon-master: %v (run `beacon init`, then: systemctl --user restart beacon-master.service)\n", err)
-		return
-	}
-	fmt.Printf("✅ Cloud master agent service installed: systemctl --user status beacon-master.service\n")
+	return line.String()
 }
 
 func resolveBeaconExecutable() string {
@@ -547,9 +484,7 @@ func promptForInput(prompt, defaultValue string) string {
 		fmt.Printf("%s: ", prompt)
 	}
 
-	reader := bufio.NewReader(os.Stdin)
-	input, _ := reader.ReadString('\n')
-	input = strings.TrimSpace(input)
+	input := strings.TrimSpace(readInputLine())
 
 	if input == "" {
 		return defaultValue
@@ -588,7 +523,7 @@ BEACON_LOCAL_PATH={{.LocalPath}}
 
 # Deploy command (optional)
 {{- if .DeployCommand}}
-BEACON_DEPLOY_COMMAND={{.DeployCommand}}
+BEACON_DEPLOY_CMD={{.DeployCommand}}
 {{- end}}
 
 # Polling interval
@@ -625,42 +560,31 @@ func BootstrapCommand() *cobra.Command {
 This command will:
 - Create project directories in ~/.beacon/config/projects/
 - Set up environment configuration
-- Optionally create systemd services
+- Register the project with the master (no per-project systemd services)
+- Ask whether to deploy immediately (default Yes); the master supervises deployment
 - Handle all path management automatically
 
 You can specify a configuration file using -f flag for non-interactive setup:
   beacon bootstrap myapp                    # Interactive setup
   beacon bootstrap myapp -f config.yml     # Use config file
-  beacon bootstrap myapp --skip-systemd    # Skip systemd service creation
-  beacon bootstrap myapp --system-service # Create system service instead of user service`,
+  # File-based setup defaults to immediate deployment; set start_deployment: false to opt out.`,
 		Args: cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			projectName := args[0]
-
+		RunE: func(cmd *cobra.Command, args []string) error {
 			bm, err := NewBootstrapManager(useSystemService)
 			if err != nil {
-				fmt.Printf("❌ Failed to initialize bootstrap manager: %v\n", err)
-				return
+				return err
 			}
-
 			if configFile != "" {
-				// Use config file for non-interactive setup
-				if err := bm.BootstrapProjectFromConfig(projectName, configFile, skipSystemd); err != nil {
-					fmt.Printf("❌ Bootstrap failed: %v\n", err)
-					return
-				}
-			} else {
-				// Use interactive setup
-				if err := bm.BootstrapProject(projectName, skipSystemd); err != nil {
-					fmt.Printf("❌ Bootstrap failed: %v\n", err)
-					return
-				}
+				return bm.BootstrapProjectFromConfig(args[0], configFile, skipSystemd)
 			}
+			return bm.BootstrapProject(args[0], skipSystemd)
 		},
 	}
 
-	cmd.Flags().BoolVar(&skipSystemd, "skip-systemd", false, "Skip systemd service creation")
-	cmd.Flags().BoolVar(&useSystemService, "system-service", false, "Create system service instead of user service")
+	cmd.Flags().BoolVar(&skipSystemd, "skip-systemd", false, "Deprecated: bootstrap never creates systemd services")
+	cmd.Flags().BoolVar(&useSystemService, "system-service", false, "Deprecated: install the master explicitly with beacon service install")
+	cmd.Flags().Lookup("skip-systemd").Deprecated = "bootstrap never creates systemd services"
+	cmd.Flags().Lookup("system-service").Deprecated = "use beacon service install for the master"
 	cmd.Flags().StringVarP(&configFile, "config", "f", "", "Path to bootstrap configuration file")
 
 	return cmd

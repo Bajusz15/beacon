@@ -55,6 +55,9 @@ type ProjectConfig struct {
 	// nil => omitted in YAML (default: true)
 	// true/false => explicitly set.
 	Enabled *bool `yaml:"enabled,omitempty"`
+	// DeploymentEnabled is explicit consent to a master-supervised deployment watcher.
+	// Omitted on older registrations: never start deploying them implicitly.
+	DeploymentEnabled bool `yaml:"deployment_enabled,omitempty"`
 }
 
 // VPNConfig is the per-device WireGuard VPN section in ~/.beacon/config.yaml.
@@ -212,6 +215,15 @@ func WriteUserLocalInit(deviceName string, metricsPort int) error {
 
 // AppendProjectIfMissing adds or updates a project entry in ~/.beacon/config.yaml for the master agent.
 func AppendProjectIfMissing(projectID, configPath string) error {
+	return registerProject(projectID, configPath, nil)
+}
+
+// RegisterBootstrapProject records monitoring and explicit deployment consent together.
+func RegisterBootstrapProject(projectID, configPath string, deploymentEnabled bool) error {
+	return registerProject(projectID, configPath, &deploymentEnabled)
+}
+
+func registerProject(projectID, configPath string, deploymentEnabled *bool) error {
 	projectID = strings.TrimSpace(projectID)
 	configPath = strings.TrimSpace(configPath)
 	if projectID == "" || configPath == "" {
@@ -231,10 +243,17 @@ func AppendProjectIfMissing(projectID, configPath string) error {
 	for i := range f.Projects {
 		if f.Projects[i].ID == projectID {
 			f.Projects[i].ConfigPath = configPath
+			if deploymentEnabled != nil {
+				f.Projects[i].DeploymentEnabled = *deploymentEnabled
+			}
 			return saveUserConfig(p, f)
 		}
 	}
-	f.Projects = append(f.Projects, ProjectConfig{ID: projectID, ConfigPath: configPath})
+	project := ProjectConfig{ID: projectID, ConfigPath: configPath}
+	if deploymentEnabled != nil {
+		project.DeploymentEnabled = *deploymentEnabled
+	}
+	f.Projects = append(f.Projects, project)
 	return saveUserConfig(p, f)
 }
 

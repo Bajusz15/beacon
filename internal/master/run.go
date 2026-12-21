@@ -207,10 +207,11 @@ func Run(ctx context.Context) {
 	startStatusServer(ctx, statusCache, port, listenAddr)
 	startCacheRefresh(ctx, statusCache)
 
-	if pm != nil && uc != nil && len(uc.Projects) > 0 {
-		logger.Infof("Spawning %d project(s)...", len(uc.Projects))
-		pm.SpawnAll(uc.Projects)
+	stopProjects := func() {}
+	if pm != nil {
+		stopProjects = startProjectReconciler(ctx, pm, statusCache)
 	}
+	defer stopProjects()
 
 	tm := initTunnelManager(ctx, uc)
 	statusCache.SetTunnelManager(tm)
@@ -247,6 +248,7 @@ func Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			stopProjects()
 			beat.shutdown()
 			return
 		case <-ticker.C:

@@ -18,6 +18,7 @@ import (
 	"beacon/internal/server"
 	"beacon/internal/state"
 	"beacon/internal/systemd"
+	"beacon/internal/util"
 	"beacon/internal/version"
 	"beacon/internal/wizard"
 
@@ -331,9 +332,48 @@ var deployCmd = &cobra.Command{
 	Short:  "Run beacon in deployment mode (poll Git for new tags and deploy)",
 	Long: `Run beacon in deployment mode: polls Git repositories for new tags
 and automatically deploys them. Must be run explicitly: beacon deploy`,
-	Run: func(cmd *cobra.Command, args []string) {
-		runDeploy()
+	RunE: func(cmd *cobra.Command, args []string) error {
+		project, _ := cmd.Flags().GetString("project")
+		managed, _ := cmd.Flags().GetBool("managed")
+		if managed && project == "" {
+			return fmt.Errorf("managed deployment requires a project")
+		}
+		if project != "" {
+			if err := loadProjectDeploymentEnvironment(project); err != nil {
+				return err
+			}
+		}
+		runDeploy(managed)
+		return nil
 	},
+}
+
+func init() {
+	deployCmd.Flags().String("project", "", "Load deployment configuration for a registered project")
+	deployCmd.Flags().Bool("managed", false, "Run as a master-supervised worker without a separate HTTP server")
+}
+
+func loadProjectDeploymentEnvironment(project string) error {
+	paths, err := config.NewBeaconPaths()
+	if err != nil {
+		return err
+	}
+	if err := paths.ValidateProjectName(project); err != nil {
+		return err
+	}
+	// Do not inherit another project's optional settings from the master process.
+	for _, key := range []string{"BEACON_DEPLOYMENT_TYPE", "BEACON_REPO_URL", "BEACON_LOCAL_PATH", "BEACON_SSH_KEY_PATH", "BEACON_GIT_TOKEN", "BEACON_GIT_TOKEN_NAME", "BEACON_DEPLOY_CMD", "BEACON_DEPLOY_COMMAND", "BEACON_SECURE_ENV_PATH", "BEACON_PROJECT_ENV", "BEACON_PORT", "BEACON_POLL_INTERVAL", "BEACON_SECRETS_ENABLED"} {
+		if err := os.Unsetenv(key); err != nil {
+			return err
+		}
+	}
+	if err := util.LoadEnvFile(paths.GetProjectEnvFile(project)); err != nil {
+		return err
+	}
+	if err := os.Setenv("BEACON_HOME", paths.BaseDir); err != nil {
+		return err
+	}
+	return os.Setenv("BEACON_PROJECT_NAME", project)
 }
 
 func main() {
@@ -413,7 +453,7 @@ or http for network access (requires --token-env for auth).`,
 	return mcpCmd
 }
 
-func runDeploy() {
+func runDeploy(managed bool) {
 	logger.Infof("Deploy agent starting...")
 
 	// Set up graceful shutdown
@@ -430,7 +470,11 @@ func runDeploy() {
 	status := state.NewProjectStatus(base, cfg.ProjectName)
 
 	// Start HTTP status/metrics endpoint
-	go server.StartHTTPServer(cfg, status)
+	if !managed {
+		go server.StartHTTPServer(cfg, status)
+	}
+	// Bootstrap's deploy-now consent must not wait an entire polling interval.
+	deploy.CheckForNewTag(cfg, status)
 
 	ticker := time.NewTicker(cfg.PollInterval)
 	defer ticker.Stop()

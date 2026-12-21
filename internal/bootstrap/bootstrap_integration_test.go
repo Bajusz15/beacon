@@ -19,7 +19,8 @@ func TestBootstrapProject_FullIntegration(t *testing.T) {
 	projectName := "integration-test-project"
 
 	// Create a simple config
-	configContent := `project_name: ` + projectName + `
+	configContent := `start_deployment: false
+project_name: ` + projectName + `
 repo_url: https://github.com/testuser/testrepo.git
 local_path: ` + tempDir + `/working
 poll_interval: 60s
@@ -256,7 +257,7 @@ func TestBootstrapProject_EnvironmentFileContent(t *testing.T) {
 	optionalVars := map[string]string{
 		"BEACON_SSH_KEY_PATH":    "/home/user/.ssh/id_rsa",
 		"BEACON_GIT_TOKEN":       "secret-token",
-		"BEACON_DEPLOY_COMMAND":  "npm run deploy",
+		"BEACON_DEPLOY_CMD":      "npm run deploy",
 		"BEACON_SECURE_ENV_PATH": "/secure/path",
 	}
 
