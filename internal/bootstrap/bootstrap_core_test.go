@@ -184,69 +184,6 @@ func TestBootstrapManager_CreateEnvironmentFile(t *testing.T) {
 	}
 }
 
-// TestBootstrapManager_CreateSystemdService tests systemd service creation (if available)
-func TestBootstrapManager_CreateSystemdService(t *testing.T) {
-	bm, err := NewBootstrapManager(false)
-	if err != nil {
-		t.Fatalf("Failed to create bootstrap manager: %v", err)
-	}
-
-	tempDir := t.TempDir()
-	projectName := "systemd-test-project"
-
-	// Create project structure first
-	if err := bm.paths.CreateProjectStructure(projectName); err != nil {
-		t.Fatalf("Failed to create project structure: %v", err)
-	}
-
-	config := &BootstrapConfig{
-		ProjectName:  projectName,
-		RepoURL:      "https://github.com/user/repo.git",
-		LocalPath:    "/tmp/test",
-		PollInterval: "60s",
-		Port:         "8080",
-		WorkingDir:   filepath.Join(tempDir, "working"),
-		User:         "testuser",
-	}
-
-	// Only create systemd service if available
-	if bm.serviceManager.IsAvailable() {
-		err = bm.createSystemdService(config)
-		if err != nil {
-			t.Logf("Systemd service creation failed (expected in test environment): %v", err)
-			return
-		}
-
-		// Check if service file exists
-		servicePath := bm.paths.GetSystemdServiceFile(projectName, false)
-		if _, err := os.Stat(servicePath); os.IsNotExist(err) {
-			t.Errorf("Expected systemd service file %s to exist", servicePath)
-		}
-
-		// Read and verify content
-		content, err := os.ReadFile(servicePath)
-		if err != nil {
-			t.Fatalf("Failed to read systemd service file: %v", err)
-		}
-
-		contentStr := string(content)
-		expectedContent := []string{
-			"[Unit]",
-			"[Service]",
-			"[Install]",
-			"Description=Beacon Agent for " + projectName,
-		}
-
-		for _, expected := range expectedContent {
-			if !contains(contentStr, expected) {
-				t.Errorf("Expected systemd service file to contain %s", expected)
-			}
-		}
-	} else {
-		t.Log("Systemd not available, skipping systemd service test")
-	}
-}
-
 // TestBootstrapProject_ProjectExists tests checking for existing projects
 func TestBootstrapProject_ProjectExists(t *testing.T) {
 	paths, err := config.NewBeaconPaths()

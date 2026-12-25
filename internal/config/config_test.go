@@ -85,6 +85,23 @@ func TestGetOptionalBoolEnv(t *testing.T) {
 	}
 }
 
+func TestDeploymentCommandCompatibilityAndOptionalSecrets(t *testing.T) {
+	t.Setenv("BEACON_DEPLOYMENT_TYPE", "git")
+	t.Setenv("BEACON_LOCAL_PATH", filepath.Join(t.TempDir(), "app"))
+	t.Setenv("BEACON_REPO_URL", "https://example.com/repo.git")
+	t.Setenv("BEACON_SECURE_ENV_PATH", "")
+	t.Setenv("BEACON_DEPLOY_CMD", "")
+	t.Setenv("BEACON_DEPLOY_COMMAND", "./legacy-deploy.sh")
+	cfg := Load()
+	if cfg.DeployCommand != "./legacy-deploy.sh" || cfg.SecureEnvPath != "" {
+		t.Fatalf("legacy command or optional secrets changed: command=%q secrets=%q", cfg.DeployCommand, cfg.SecureEnvPath)
+	}
+	t.Setenv("BEACON_DEPLOY_CMD", "./canonical-deploy.sh")
+	if got := Load().DeployCommand; got != "./canonical-deploy.sh" {
+		t.Fatalf("canonical command precedence: %q", got)
+	}
+}
+
 func boolPtr(v bool) *bool {
 	return &v
 }
