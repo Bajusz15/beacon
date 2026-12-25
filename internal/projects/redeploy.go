@@ -1,9 +1,9 @@
 package projects
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"beacon/internal/config"
 	"beacon/internal/deploy"
@@ -14,27 +14,23 @@ import (
 )
 
 func createRedeployCommand(pm *ProjectManager) *cobra.Command {
-	return &cobra.Command{
-		Use:   "redeploy <project-name>",
-		Short: "Run a full deploy cycle for a project",
-		Long: `Triggers a full deploy for a project using its existing configuration.
-
-Loads the project's env file, builds the deploy config (same as beacon deploy),
-and runs the full deploy cycle (clone + deploy command for git projects,
-or the configured deploy flow for docker projects).`,
-		Example: `  beacon projects redeploy myapp`,
-		Args:    cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			if err := pm.Redeploy(args[0]); err != nil {
-				fmt.Printf("Redeploy failed: %v\n", err)
-				os.Exit(1)
-			}
-		},
-	}
+	var tag string
+	var follow bool
+	cmd := &cobra.Command{Use: "redeploy <project-name>", Short: "Redeploy a project or pin a Git tag", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return pm.RedeployVersion(args[0], tag, follow) }}
+	cmd.Flags().StringVar(&tag, "tag", "", "Deploy and pin a GitHub tag, including an older release")
+	cmd.Flags().BoolVar(&follow, "follow-latest", false, "Deploy latest and resume automatic updates")
+	cmd.MarkFlagsMutuallyExclusive("tag", "follow-latest")
+	return cmd
 }
 
 // Redeploy runs a full deploy cycle for a project.
 func (pm *ProjectManager) Redeploy(projectName string) error {
+	return pm.RedeployVersion(projectName, "", false)
+}
+func (pm *ProjectManager) RedeployVersion(projectName, requestedTag string, follow bool) error {
+	if err := pm.paths.ValidateProjectName(projectName); err != nil {
+		return err
+	}
 	if !pm.paths.ProjectExists(projectName) {
 		return fmt.Errorf("project %q not found (run `beacon projects list` to see available projects)", projectName)
 	}
@@ -50,14 +46,30 @@ func (pm *ProjectManager) Redeploy(projectName string) error {
 
 	cfg := config.Load()
 
-	statusDir := filepath.Join(os.Getenv("HOME"), ".beacon", cfg.ProjectDir)
-	status := state.NewStatus(statusDir)
+	cfg.ProjectName = projectName
+	status := state.NewProjectStatus(pm.paths.BaseDir, projectName)
+	if requestedTag != "" || follow {
+		if cfg.DeploymentType != "" && cfg.DeploymentType != "git" {
+			return fmt.Errorf("tag controls require a Git project")
+		}
+	}
+	if requestedTag != "" {
+		if err := deploy.VerifyGitHubTag(context.Background(), cfg, requestedTag); err != nil {
+			return err
+		}
+		return deploy.DeployPinned(cfg, requestedTag, status)
+	}
+	if follow {
+		return deploy.FollowLatest(cfg, status)
+	}
 
 	fmt.Printf("Deploying %s (%s) from %s\n", projectName, cfg.DeploymentType, cfg.LocalPath)
 
-	tag := ""
+	tag := status.Pinned()
 	if cfg.DeploymentType == "" || cfg.DeploymentType == "git" {
-		tag = deploy.LatestGitTag(cfg)
+		if tag == "" {
+			tag = deploy.LatestGitTag(cfg)
+		}
 		if tag != "" {
 			fmt.Printf("Deploying latest tag: %s\n", tag)
 		} else {

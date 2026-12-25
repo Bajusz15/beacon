@@ -84,11 +84,13 @@ type projectAlertsView struct {
 }
 
 type projectDeployView struct {
-	LastTag      string     `json:"last_tag,omitempty"`
-	LastDeployed *time.Time `json:"last_deployed,omitempty"`
-	Command      string     `json:"command,omitempty"`
-	LogPath      string     `json:"log_path,omitempty"`
-	LogExists    bool       `json:"log_exists"`
+	PinnedTag    string               `json:"pinned_tag,omitempty"`
+	Operation    *deploymentOperation `json:"operation,omitempty"`
+	LastTag      string               `json:"last_tag,omitempty"`
+	LastDeployed *time.Time           `json:"last_deployed,omitempty"`
+	Command      string               `json:"command,omitempty"`
+	LogPath      string               `json:"log_path,omitempty"`
+	LogExists    bool                 `json:"log_exists"`
 }
 
 type projectCheckConfigView struct {
@@ -128,10 +130,6 @@ func (s *StatusServer) handleAPIProjects(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *StatusServer) handleAPIProject(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/projects/"), "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
 		http.NotFound(w, r)
@@ -146,11 +144,26 @@ func (s *StatusServer) handleAPIProject(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusBadRequest, err)
 		return
 	}
+	if len(parts) > 2 {
+		http.NotFound(w, r)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "deployments" && r.Method == http.MethodPost {
+		s.handleProjectDeploy(w, r, name)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	if len(parts) == 1 {
 		s.handleAPIProjectDetail(w, name)
 		return
 	}
 	switch parts[1] {
+	case "tags":
+		s.handleProjectTags(w, r, name)
 	case "deployments":
 		s.handleAPIProjectDeployments(w, name)
 	case "logs":
@@ -352,12 +365,14 @@ func (s *StatusServer) loadDashboardProjectWithPaths(paths *config.BeaconPaths, 
 	project.Alerts.MonitorRules = monitorRules
 	project.Alerts.Plugins = pluginNames
 
-	lastTag, deployedAt, stateErr := readDeployState(paths, name)
+	lastTag, deployedAt, pinnedTag, stateErr := readDeployState(paths, name)
 	if stateErr != nil && !os.IsNotExist(stateErr) {
 		project.StateError = stateErr.Error()
 	}
 	project.LastDeploy = projectDeployView{
 		LastTag:   lastTag,
+		PinnedTag: pinnedTag,
+		Operation: s.currentDeployment(name),
 		Command:   project.Config.DeployCommand,
 		LogPath:   logPath,
 		LogExists: project.Files.Log.Exists,
@@ -479,21 +494,21 @@ func readAlertSummary(path string) projectAlertsView {
 	return summary
 }
 
-func readDeployState(paths *config.BeaconPaths, project string) (string, time.Time, error) {
+func readDeployState(paths *config.BeaconPaths, project string) (string, time.Time, string, error) {
 	statusPath := filepath.Join(paths.StateDir, project, "status.json")
 	data, err := os.ReadFile(statusPath)
 	if err != nil {
 		legacyPath := filepath.Join(paths.BaseDir, project, "status.json")
 		data, err = os.ReadFile(legacyPath)
 		if err != nil {
-			return "", time.Time{}, err
+			return "", time.Time{}, "", err
 		}
 	}
 	var st state.Status
 	if err := json.Unmarshal(data, &st); err != nil {
-		return "", time.Time{}, err
+		return "", time.Time{}, "", err
 	}
-	return st.LastTag, st.LastDeployed, nil
+	return st.LastTag, st.LastDeployed, st.PinnedTag, nil
 }
 
 func checkTarget(check monitor.CheckConfig) string {

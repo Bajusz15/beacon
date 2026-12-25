@@ -3,7 +3,6 @@ package projects
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"beacon/internal/config"
 	"beacon/internal/deploy"
@@ -37,6 +36,9 @@ to return to the latest tag-based deployment.`,
 
 // DeployRef runs a full deploy cycle for a project at a specific Git ref.
 func (pm *ProjectManager) DeployRef(projectName, ref string) error {
+	if err := pm.paths.ValidateProjectName(projectName); err != nil {
+		return err
+	}
 	if !pm.paths.ProjectExists(projectName) {
 		return fmt.Errorf("project %q not found (run `beacon projects list` to see available projects)", projectName)
 	}
@@ -55,8 +57,8 @@ func (pm *ProjectManager) DeployRef(projectName, ref string) error {
 		return fmt.Errorf("specific Git refs are only supported for git projects, not %q", cfg.DeploymentType)
 	}
 
-	statusDir := filepath.Join(os.Getenv("HOME"), ".beacon", cfg.ProjectDir)
-	status := state.NewStatus(statusDir)
+	cfg.ProjectName = projectName
+	status := state.NewProjectStatus(pm.paths.BaseDir, projectName)
 
 	fmt.Printf("Deploying %s at %s from %s\n", projectName, ref, cfg.LocalPath)
 	if err := deploy.DeployRef(cfg, ref, status); err != nil {

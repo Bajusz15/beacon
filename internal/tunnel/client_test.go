@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -148,4 +149,22 @@ func readTunnelHealth(t *testing.T, dir string) ipc.HealthReport {
 		t.Fatalf("health timestamp too old: %s", report.Timestamp)
 	}
 	return report
+}
+
+func TestClientRunCancellationJoinsHealthWriter(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client := NewClient(ClientConfig{TunnelID: "home", IPCDir: dir})
+	if err := client.Run(ctx); err != context.Canceled {
+		t.Fatalf("Run returned %v, want cancellation", err)
+	}
+	// The initial health write must finish before Run returns. The test owns
+	// this directory again and can remove it without a background writer racing.
+	if _, err := os.Stat(filepath.Join(dir, "health.json")); err != nil {
+		t.Fatalf("health writer has not finished: %v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 }

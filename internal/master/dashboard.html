@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>beacon</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#07111f;color:#d6deea;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}button{font:inherit}
+*{box-sizing:border-box}body{margin:0;background:#07111f;color:#d6deea;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}button,select{font:inherit}button:disabled{opacity:.45;cursor:not-allowed}.tag-select{min-width:180px;max-width:100%;padding:8px;border:1px solid #27435f;border-radius:7px;background:#091426;color:#dbe7f4}.deploy-controls{margin-top:16px;padding-top:14px;border-top:1px solid #1b2b43}.deploy-note{margin:8px 0;color:#91a0b5;font-size:12px}.deploy-actions{align-items:center;margin-top:10px}
 .app{min-height:100vh;display:grid;grid-template-columns:220px 1fr}.side{background:#0b1729;border-right:1px solid #1c2b40;padding:18px 14px;position:sticky;top:0;height:100vh}.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;color:#f59e0b;font-weight:700}.mark{width:28px;height:28px;border-radius:7px;background:#251b07;display:grid;place-items:center}.mark:before{content:"";width:10px;height:10px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 5px rgba(245,158,11,.18)}
 .nav{display:grid;gap:6px}.nav button{border:0;background:transparent;color:#90a0b8;text-align:left;padding:10px 12px;border-radius:7px;cursor:pointer}.nav button:hover{background:#101f35;color:#e7eef8}.nav button.active{background:#14263f;color:#fff}.main{padding:22px;max-width:1180px;width:100%}.top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}.title h1{font-size:22px;line-height:1.1;margin:0;color:#fff}.title p{margin:5px 0 0;color:#91a0b5}.pill{font-size:12px;color:#0d9488;background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.25);padding:6px 9px;border-radius:999px}.offline{display:none;margin-bottom:14px;color:#fca5a5;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.25);padding:10px;border-radius:7px}
 .grid{display:grid;gap:12px}.metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}.card{background:#0f1c31;border:1px solid #1b2b43;border-radius:8px;padding:14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#74849c}.value{font-size:24px;font-weight:700;color:#fff;margin-top:4px}.sub{color:#8392aa;font-size:12px;margin-top:4px}.bar{height:5px;background:#182a45;border-radius:99px;overflow:hidden;margin-top:9px}.fill{height:100%;background:#06b6d4}.section{margin-top:22px}.section h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8898ae;margin:0 0 10px}.row{display:grid;grid-template-columns:18px 1.4fr .8fr .8fr auto;gap:10px;align-items:center;padding:11px 12px;border-bottom:1px solid #1b2b43}.row:first-child{border-top:1px solid #1b2b43}.audit-row{grid-template-columns:18px minmax(80px,.5fr) minmax(150px,1.1fr) minmax(130px,.9fr) minmax(0,1.8fr);align-items:start}.hashgrid{display:grid;grid-template-columns:70px minmax(0,1fr);gap:4px 8px;margin-top:8px}.hash{font-family:"SF Mono",ui-monospace,monospace;font-size:11px;color:#a7b6cc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dot{width:9px;height:9px;border-radius:50%;background:#64748b}.ok{background:#06b6d4}.warn{background:#f59e0b}.bad{background:#ef4444}.name{font-weight:650;color:#fff}.muted{color:#8392aa}.small{font-size:12px}.table{background:#0f1c31;border:1px solid #1b2b43;border-radius:8px;overflow:hidden}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}.kv{display:grid;grid-template-columns:140px 1fr;gap:8px 12px}.kv div:nth-child(odd){color:#74849c}.code{font-family:"SF Mono",ui-monospace,monospace;background:#091426;border:1px solid #1a2a42;border-radius:7px;padding:10px;white-space:pre-wrap;overflow:auto;color:#dbe7f4}.checks{display:grid;gap:8px}.check{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:start;background:#0b1729;border:1px solid #1a2a42;border-radius:7px;padding:10px}.actions{display:flex;gap:8px;flex-wrap:wrap}.linkbtn{border:1px solid #27435f;background:#0b1729;color:#9ddbe6;border-radius:7px;padding:7px 9px;cursor:pointer}.linkbtn:hover{border-color:#0d9488;color:#fff}.hidden{display:none}.log{max-height:420px;overflow:auto}.empty{color:#74849c;padding:18px}.badge{display:inline-block;border:1px solid #27435f;background:#0b1729;color:#a7b6cc;border-radius:999px;padding:2px 8px;font-size:12px}.danger{color:#fca5a5}.success{color:#67e8f9}@media(max-width:800px){.app{display:block}.side{position:static;height:auto}.metrics,.split{grid-template-columns:1fr}.row,.audit-row{grid-template-columns:18px 1fr;align-items:start}.row>*:nth-child(n+3),.audit-row>*:nth-child(n+3){grid-column:2}.main{padding:16px}}
@@ -36,7 +36,7 @@
   </main>
 </div>
 <script>
-var state={status:null,projects:[],audit:null,verify:null,logs:{},view:"monitoring"};
+var state={status:null,projects:[],audit:null,verify:null,logs:{},tagPages:{},selectedTags:{},deployBusy:{},view:"monitoring"};
 var titles={monitoring:"Monitoring",projects:"Projects",deployments:"Deployments",audit:"Audit"};
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
@@ -45,6 +45,71 @@ function rel(iso){if(!iso)return "";var d=(Date.now()-new Date(iso).getTime())/1
 function uptime(s){s=s||0;var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);if(d)return d+"d "+h+"h";if(h)return h+"h "+m+"m";if(m)return m+"m";return s+"s"}
 function colorStatus(s){if(s==="healthy"||s==="passing"||s==="up"||s==="executed")return"ok";if(s==="degraded"||s==="warning"||s==="received"||s==="started")return"warn";if(s==="down"||s==="failing"||s==="failed"||s==="denied")return"bad";return""}
 function metric(label,value,sub,bar){return '<div class="card"><div class="label">'+label+'</div><div class="value">'+value+'</div>'+(sub?'<div class="sub">'+sub+'</div>':'')+(bar!=null?'<div class="bar"><div class="fill" style="width:'+Math.min(bar,100)+'%"></div></div>':'')+'</div>'}
+function findProject(name){return state.projects.find(function(p){return p.name===name})}
+function localDeploysAvailable(){return ['localhost','127.0.0.1','::1','[::1]'].indexOf(location.hostname)!==-1}
+function githubProject(p){return /^(?:(?:https|ssh):\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:)/i.test((p.config||{}).repo_url||'')}
+function projectLogHTML(name){var lines=state.logs[name];return lines?'<div class="label" style="margin-top:12px">Deploy log</div><div class="code log">'+(lines.length?esc(lines.join('\n')):'No deploy log lines yet')+'</div>':''}
+function deploymentControls(p){
+ var d=p.last_deploy||{}, info=state.tagPages[p.name]||{tags:[]}, current=d.last_tag||'', selected=state.selectedTags[p.name]||'', op=d.operation;
+ if((p.config||{}).deployment_type==='docker'||!githubProject(p))return '<p class="deploy-note">GitHub tag controls are available for Git projects hosted on GitHub.</p>';
+ if(!localDeploysAvailable())return '<p class="deploy-note">Open the localhost dashboard, or use an SSH port forward, to deploy a project.</p>';
+ var busy=state.deployBusy[p.name]||(op&&op.status==='running');
+ function button(action,label,disabled){return '<button class="linkbtn" data-deploy-action="'+action+'" data-project="'+esc(p.name)+'"'+(disabled?' disabled':'')+'>'+label+'</button>'}
+ var html='<div class="deploy-controls"><div class="label">Deploy a GitHub tag</div><div class="small" style="margin-top:6px">Current: <b>'+esc(current||'not deployed')+'</b>'+(d.pinned_tag?' · <span class="badge">Pinned '+esc(d.pinned_tag)+'</span>':' · following automatic updates')+'</div><div class="actions deploy-actions">';
+ html+=button('tags',info.loading?'Loading tags…':info.tags.length?'Refresh GitHub tags':'Load GitHub tags',busy||info.loading);
+ if(info.tags.length){
+  html+='<select class="tag-select" aria-label="GitHub tag for '+esc(p.name)+'" data-project="'+esc(p.name)+'"'+(busy?' disabled':'')+'>'+info.tags.map(function(t){return '<option value="'+esc(t.name)+'"'+(t.name===selected?' selected':'')+'>'+esc(t.name)+(t.name===current?' (current)':'')+'</option>'}).join('')+'</select>';
+  var ci=info.tags.findIndex(function(t){return t.name===current}),si=info.tags.findIndex(function(t){return t.name===selected});
+  html+=button('selected',selected===current?'Redeploy selected tag':ci>=0&&si>ci?'Roll back to selected tag':'Deploy selected tag',busy||!selected);
+ }
+ if(current&&current!=='default')html+=button('current','Redeploy current',busy);
+ html+=button('latest',d.pinned_tag?'Resume automatic updates':'Deploy latest',busy);
+ if(info.has_more)html+=button('more','Load more tags',busy||info.loading);
+ html+=button('log','View deploy log',false)+'</div><p class="deploy-note">Selecting a tag pins that version so automatic updates cannot undo a rollback. Changing tags does not reverse database migrations.</p>';
+ if(info.loaded&&!info.tags.length&&!info.error)html+='<p class="muted small">No GitHub tags found. Deploy latest uses the default branch when no tags exist.</p>';
+ if(info.error)html+='<p class="danger small" role="alert">'+esc(info.error)+'</p>';
+ if(op)html+='<div class="small '+(op.status==='failed'?'danger':op.status==='succeeded'?'success':'muted')+'" role="status">'+esc(op.status==='running'?'Deploying '+(op.tag||'the latest version')+'…':op.message||op.status)+'</div>';
+ if(state.deployBusy[p.name]&&(!op||op.status!=='running'))html+='<p class="muted small" role="status">Checking and submitting deployment…</p>';
+ return html+projectLogHTML(p.name)+'</div>';
+}
+async function deploymentAPI(path,options){
+ var response=await fetch(path,options),body;
+ try{body=await response.json()}catch(e){body={}}
+ if(!response.ok)throw new Error(body.error||'Request failed (HTTP '+response.status+')');
+ return body;
+}
+async function loadTags(name,more){
+ var info=state.tagPages[name]||(state.tagPages[name]={tags:[],page:0});if(info.loading)return;
+ var page=more?info.page+1:1;info.loading=true;info.error='';renderProjects();
+ try{
+  var data=await deploymentAPI('api/projects/'+encodeURIComponent(name)+'/tags?page='+page),tags=more?info.tags.concat(data.tags||[]):data.tags||[];
+  info.tags=tags.filter(function(t,i,all){return all.findIndex(function(v){return v.name===t.name})===i});info.page=data.page;info.has_more=data.has_more;info.loaded=true;
+  var selected=state.selectedTags[name]||((findProject(name)||{}).last_deploy||{}).last_tag;
+  if(!info.tags.some(function(t){return t.name===selected}))selected=info.tags.length?info.tags[0].name:'';
+  state.selectedTags[name]=selected;
+ }catch(e){info.error=e.message}finally{info.loading=false;renderProjects()}
+}
+async function requestDeployment(name,tag,follow){
+ var project=findProject(name);if(!project)return;var current=(project.last_deploy||{}).last_tag||'';
+ var text=follow?'Deploy the latest version of '+name+' and resume automatic updates?':'Deploy '+tag+' for '+name+', replacing '+(current||'the current checkout')+'?\nThis version will remain pinned until you resume automatic updates.';
+ if(!confirm(text+'\n\nDatabase migrations and external side effects are not automatically reversed.'))return;
+ var info=state.tagPages[name]||(state.tagPages[name]={tags:[]});info.error='';state.deployBusy[name]=true;renderProjects();
+ try{
+  var operation=await deploymentAPI('api/projects/'+encodeURIComponent(name)+'/deployments',{method:'POST',headers:{'Content-Type':'application/json','X-Beacon-Action':'deploy'},body:JSON.stringify({tag:tag,follow_latest:follow,expected_tag:current,confirmed:true})});
+  project=findProject(name)||project;project.last_deploy=project.last_deploy||{};project.last_deploy.operation=operation;
+ }catch(e){info.error=e.message}finally{state.deployBusy[name]=false;renderProjects();renderDeployments()}
+}
+async function refreshDeployments(){
+ var running=state.projects.filter(function(p){return p.last_deploy&&p.last_deploy.operation&&p.last_deploy.operation.status==='running'});
+ for(var i=0;i<running.length;i++){var p=running[i];try{p.last_deploy=await deploymentAPI('api/projects/'+encodeURIComponent(p.name)+'/deployments');if(state.logs[p.name])await loadLog(p.name)}catch(e){var info=state.tagPages[p.name]||(state.tagPages[p.name]={tags:[]});info.error='Could not refresh deployment status: '+e.message}}
+ if(running.length){renderProjects();renderDeployments()}
+}
+document.addEventListener('click',function(event){
+ var button=event.target.closest('[data-deploy-action]');if(!button)return;var name=button.dataset.project;
+ switch(button.dataset.deployAction){case 'tags':loadTags(name,false);break;case 'more':loadTags(name,true);break;case 'selected':requestDeployment(name,state.selectedTags[name],false);break;case 'current':requestDeployment(name,(findProject(name).last_deploy||{}).last_tag,false);break;case 'latest':requestDeployment(name,'',true);break;case 'log':loadLog(name);break}
+});
+document.addEventListener('change',function(event){if(event.target.classList.contains('tag-select')){state.selectedTags[event.target.dataset.project]=event.target.value;renderProjects(true)}});
+
 async function api(path){var r=await fetch(path);if(!r.ok)throw new Error(path+" HTTP "+r.status);return r.json()}
 async function refresh(){
   try{
@@ -62,12 +127,13 @@ function renderMonitoring(){
  if(!projects.length)html+='<div class="empty">No projects running</div>';else projects.forEach(function(p){var chk=p.checks||{};html+='<div class="row"><span class="dot '+colorStatus(p.status)+'"></span><div><div class="name">'+esc(p.name)+'</div><div class="small muted">'+esc(p.version||"")+'</div></div><div class="muted">'+esc(p.status||"unknown")+'</div><div class="muted">'+(p.deployed_at?rel(p.deployed_at):"not deployed")+'</div><div class="small">'+(chk.passing||0)+'/'+(chk.total||0)+' checks passing</div></div>';if(chk.details&&chk.details.length){html+='<div class="checks" style="padding:8px 12px 12px 40px">'+chk.details.map(function(c){return '<div class="check"><span class="dot '+colorStatus(c.status)+'"></span><div><b>'+esc(c.name)+'</b><div class="small muted">'+esc(c.type||"check")+(c.error?" - "+esc(c.error):"")+'</div></div><span class="badge">'+esc(c.status)+'</span></div>'}).join("")+'</div>'}});
  html+='</div></div>';$("view-monitoring").innerHTML=html;
 }
-function renderProjects(){
+function renderProjects(force){
+ if(!force&&document.activeElement&&document.activeElement.classList.contains("tag-select"))return;
  var html='<div class="grid">';
- if(!state.projects.length)html+='<div class="empty">No projects configured</div>';else state.projects.forEach(function(p){var files=p.files||{}, cfg=p.config||{}, a=p.alerts||{};html+='<div class="card"><div class="top" style="margin:0 0 10px"><div><div class="name">'+esc(p.name)+'</div><div class="small muted">'+esc(p.location||"")+'</div></div><span class="badge">'+esc(p.status||"unknown")+'</span></div><div class="split"><div class="kv"><div>Deployment</div><div>'+esc(cfg.deployment_type||"git")+'</div><div>Config</div><div>'+esc(p.config_dir||"")+'</div><div>Env file</div><div>'+(files.env&&files.env.exists?"present":"missing")+'</div><div>Monitor</div><div>'+(files.monitor&&files.monitor.exists?"present":"missing")+'</div><div>Alerts</div><div>'+(files.alerts&&files.alerts.exists?"present":"missing")+'</div></div><div><div class="label">Configured checks</div>'+(p.checks&&p.checks.details&&p.checks.details.length?p.checks.details.map(function(c){return '<div class="small">'+esc(c.name)+' <span class="muted">'+esc(c.status)+'</span></div>'}).join(""):'<div class="muted">No live check data</div>')+'<div class="label" style="margin-top:10px">Alerts</div><div class="small">'+(a.rules||0)+' alert rules · '+(a.monitor_rules||0)+' monitor rules</div></div></div></div>'});
+ if(!state.projects.length)html+='<div class="empty">No projects configured</div>';else state.projects.forEach(function(p){var files=p.files||{}, cfg=p.config||{}, a=p.alerts||{};html+='<div class="card"><div class="top" style="margin:0 0 10px"><div><div class="name">'+esc(p.name)+'</div><div class="small muted">'+esc(p.location||"")+'</div></div><span class="badge">'+esc(p.status||"unknown")+'</span></div><div class="split"><div class="kv"><div>Deployment</div><div>'+esc(cfg.deployment_type||"git")+'</div><div>Config</div><div>'+esc(p.config_dir||"")+'</div><div>Env file</div><div>'+(files.env&&files.env.exists?"present":"missing")+'</div><div>Monitor</div><div>'+(files.monitor&&files.monitor.exists?"present":"missing")+'</div><div>Alerts</div><div>'+(files.alerts&&files.alerts.exists?"present":"missing")+'</div></div><div><div class="label">Configured checks</div>'+(p.checks&&p.checks.details&&p.checks.details.length?p.checks.details.map(function(c){return '<div class="small">'+esc(c.name)+' <span class="muted">'+esc(c.status)+'</span></div>'}).join(""):'<div class="muted">No live check data</div>')+'<div class="label" style="margin-top:10px">Alerts</div><div class="small">'+(a.rules||0)+' alert rules · '+(a.monitor_rules||0)+' monitor rules</div></div></div>'+deploymentControls(p)+'</div>'});
  html+='</div>';$("view-projects").innerHTML=html;
 }
-async function loadLog(name){state.logs[name]=["Loading..."];renderDeployments();try{var d=await api("api/projects/"+encodeURIComponent(name)+"/logs?limit=200");state.logs[name]=d.lines||[]}catch(e){state.logs[name]=["Failed to load logs: "+e.message]}renderDeployments()}
+async function loadLog(name){state.logs[name]=["Loading..."];renderDeployments();renderProjects();try{var d=await api("api/projects/"+encodeURIComponent(name)+"/logs?limit=200");state.logs[name]=d.lines||[]}catch(e){state.logs[name]=["Failed to load logs: "+e.message]}renderDeployments();renderProjects()}
 function renderDeployments(){
  var html='<div class="grid">';
  if(!state.projects.length)html+='<div class="empty">No projects configured</div>';else state.projects.forEach(function(p){var cfg=p.config||{}, d=p.last_deploy||{}, imgs=cfg.docker_images||[], lines=state.logs[p.name];html+='<div class="card"><div class="top" style="margin:0 0 10px"><div><div class="name">'+esc(p.name)+'</div><div class="small muted">'+esc(cfg.deployment_type||"git")+(d.last_deployed?" · deployed "+rel(d.last_deployed):"")+'</div></div><button class="linkbtn" onclick="loadLog(\''+esc(p.name)+'\')">View log</button></div><div class="kv"><div>Repo</div><div>'+esc(cfg.repo_url||"")+'</div><div>Local path</div><div>'+esc(cfg.local_path||p.location||"")+'</div><div>Last tag</div><div>'+esc(d.last_tag||"")+'</div><div>Log path</div><div>'+esc(d.log_path||"")+'</div></div><div class="label" style="margin-top:12px">Deploy command</div><div class="code">'+esc(cfg.deploy_command||"No deploy command configured")+'</div>';if(imgs.length){html+='<div class="label" style="margin-top:12px">Docker images</div>'+imgs.map(function(i){return '<div class="small">'+esc(i.image)+' <span class="muted">'+esc(i.registry||"")+'</span></div>'}).join("")}if(lines){html+='<div class="label" style="margin-top:12px">Deploy log</div><div class="code log">'+(lines.length?esc(lines.join("\n")):"No deploy log lines yet")+'</div>'}html+='</div>'});
@@ -79,7 +145,7 @@ function renderAudit(){
  if(!entries.length)html+='<div class="empty">No audit entries yet</div>';else entries.slice().reverse().forEach(function(e){var payload=e.payload?JSON.stringify(e.payload,null,2):"";html+='<div class="row audit-row"><span class="dot '+colorStatus(e.status)+'"></span><div><div class="name">#'+esc(e.seq||"-")+'</div><div class="small muted">'+esc(e.status||"-")+'</div></div><div><div class="name">'+esc(e.action||"-")+'</div><div class="small muted">'+esc(e.ts||"")+'</div></div><div><div>'+esc(e.source||"-")+'</div><div class="small muted">'+esc(e.project||e.device||e.command_id||"")+'</div></div><div><div class="small">'+esc(e.detail||"")+'</div><div class="hashgrid"><div class="muted small">hash</div><div class="hash" title="'+esc(e.hash||"")+'">'+esc(e.hash||"")+'</div><div class="muted small">prev</div><div class="hash" title="'+esc(e.prev_hash||"(genesis)")+'">'+esc(e.prev_hash||"(genesis)")+'</div></div>'+(payload?'<details style="margin-top:8px"><summary class="small muted">payload</summary><div class="code small">'+esc(payload)+'</div></details>':'')+'</div></div>'});
  html+='</div></div>';$("view-audit").innerHTML=html;
 }
-refresh();setInterval(refresh,10000);
+refresh();setInterval(refresh,10000);setInterval(refreshDeployments,2000);
 </script>
 </body>
 </html>
