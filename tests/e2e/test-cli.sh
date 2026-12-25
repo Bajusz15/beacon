@@ -589,6 +589,8 @@ secure_env_path: ""
 user: "$(whoami)"
 working_dir: "$WORKING_DIR/$PROJECT_NAME"
 use_system_service: false
+start_deployment: false
+cloud_reporting_enabled: false
 EOF
     
     # Bootstrap new project using config file
@@ -887,6 +889,8 @@ secure_env_path: "$secure_env_file"
 user: "$(whoami)"
 working_dir: "$WORKING_DIR/$PROJECT_NAME-secure"
 use_system_service: false
+start_deployment: false
+cloud_reporting_enabled: false
 EOF
     
     # Bootstrap with secure env file

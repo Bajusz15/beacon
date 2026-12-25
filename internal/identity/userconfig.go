@@ -245,10 +245,67 @@ func registerProject(projectID, configPath string, deploymentEnabled *bool) erro
 	if projectID == "" || configPath == "" {
 		return errors.New("project id and config path are required")
 	}
+	return updateProjectConfig(func(f *UserConfig) bool {
+		for i := range f.Projects {
+			if f.Projects[i].ID == projectID {
+				f.Projects[i].ConfigPath = configPath
+				if deploymentEnabled != nil {
+					f.Projects[i].DeploymentEnabled = *deploymentEnabled
+				}
+				return true
+			}
+		}
+		project := ProjectConfig{ID: projectID, ConfigPath: configPath}
+		if deploymentEnabled != nil {
+			project.DeploymentEnabled = *deploymentEnabled
+		}
+		f.Projects = append(f.Projects, project)
+		return true
+	})
+}
+
+// RemoveMasterProject withdraws the durable registration before project cleanup.
+func RemoveMasterProject(projectID string) error {
+	return updateProjectConfig(func(f *UserConfig) bool {
+		for i, p := range f.Projects {
+			if p.ID == projectID {
+				f.Projects = append(f.Projects[:i], f.Projects[i+1:]...)
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// CacheDeviceID updates only the current server's cached identity, never an old
+// heartbeat's entire configuration snapshot (which could erase new projects).
+func CacheDeviceID(expected *UserConfig, deviceID string) error {
+	return updateProjectConfig(func(f *UserConfig) bool {
+		if f.APIKey != expected.APIKey || f.DeviceName != expected.DeviceName || f.EffectiveCloudAPIBase() != expected.EffectiveCloudAPIBase() {
+			return false
+		}
+		f.DeviceID = deviceID
+		return true
+	})
+}
+
+func updateProjectConfig(update func(*UserConfig) bool) error {
 	p, err := UserConfigPath()
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(p+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := lockConfigFile(lock); err != nil {
+		return err
+	}
+	defer unlockConfigFile(lock)
 	f, err := readExistingUserConfig(p)
 	if err != nil {
 		return err
@@ -256,20 +313,9 @@ func registerProject(projectID, configPath string, deploymentEnabled *bool) erro
 	if f == nil {
 		f = &UserConfig{}
 	}
-	for i := range f.Projects {
-		if f.Projects[i].ID == projectID {
-			f.Projects[i].ConfigPath = configPath
-			if deploymentEnabled != nil {
-				f.Projects[i].DeploymentEnabled = *deploymentEnabled
-			}
-			return saveUserConfig(p, f)
-		}
+	if !update(f) {
+		return nil
 	}
-	project := ProjectConfig{ID: projectID, ConfigPath: configPath}
-	if deploymentEnabled != nil {
-		project.DeploymentEnabled = *deploymentEnabled
-	}
-	f.Projects = append(f.Projects, project)
 	return saveUserConfig(p, f)
 }
 

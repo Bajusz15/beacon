@@ -617,7 +617,7 @@ func sendCloudHeartbeat(ctx context.Context, h *heartbeatLoop, cfg *identity.Use
 		// Save device_id if changed
 		if hr.DeviceID != "" && cfg.DeviceID != hr.DeviceID {
 			cfg.DeviceID = hr.DeviceID
-			if err := cfg.Save(); err != nil {
+			if err := identity.CacheDeviceID(cfg, hr.DeviceID); err != nil {
 				logger.Infof("Could not save device_id: %v", err)
 			}
 		}
