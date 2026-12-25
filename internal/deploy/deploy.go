@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"beacon/internal/state"
 	"beacon/internal/util"
 )
+
+var gitRefRe = regexp.MustCompile(`^[a-zA-Z0-9/_.\-]+$`)
 
 func CheckForNewTag(cfg *config.Config, status *state.Status) {
 	// Determine deployment type (default to "git" for backward compatibility)
@@ -258,9 +261,18 @@ func deployGitUnlocked(cfg *config.Config, tag string, status *state.Status, pin
 	return nil
 }
 
-// DeployBranch does a shallow clone of the given branch and runs the deploy command.
+// DeployBranch checks out the given branch and runs the deploy command.
 // The stored status marker is the commit SHA so callers can tell exactly what was deployed.
 func DeployBranch(cfg *config.Config, branch string, status *state.Status) error {
+	return DeployRef(cfg, branch, status)
+}
+
+// DeployRef stages and checks out a tag, branch, or commit before replacing the
+// current source. Failed checkouts and deploy commands preserve the previous source.
+func DeployRef(cfg *config.Config, ref string, status *state.Status) error {
+	if err := validateGitRef(ref); err != nil {
+		return err
+	}
 	unlock, err := lockDeployment(cfg)
 	if err != nil {
 		return err
@@ -268,24 +280,30 @@ func DeployBranch(cfg *config.Config, branch string, status *state.Status) error
 	defer unlock()
 	gitToken, err := getGitToken(cfg)
 	if err != nil {
-		logger.Infof("Failed to get Git token: %v", err)
+		return err
 	}
 	setupGitAuth(cfg, gitToken)
 
-	logger.Infof("Deploying branch %s...\n", branch)
+	logger.Infof("Deploying ref %s...\n", ref)
 
-	if err := os.RemoveAll(cfg.LocalPath); err != nil {
-		return fmt.Errorf("remove local path: %w", err)
-	}
 	parentDir := filepath.Dir(cfg.LocalPath)
 	if err := os.MkdirAll(parentDir, 0755); err != nil {
 		return fmt.Errorf("create parent dir: %w", err)
 	}
 
+	staged, err := os.MkdirTemp(parentDir, ".beacon-stage-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(staged) }()
+	if err := os.Chmod(staged, 0755); err != nil {
+		return err
+	}
+
 	repoURL := authenticatedRepoURL(cfg.RepoURL, gitToken)
 
 	var stderr strings.Builder
-	cloneCmd := exec.Command("git", "clone", "--branch", branch, "--depth", "1", repoURL, cfg.LocalPath)
+	cloneCmd := exec.Command("git", "clone", repoURL, staged)
 	cloneCmd.Dir = parentDir
 	cloneCmd.Stderr = &stderr
 	if err := cloneCmd.Run(); err != nil {
@@ -296,15 +314,28 @@ func DeployBranch(cfg *config.Config, branch string, status *state.Status) error
 			_ = RecordCredentialError(stateBaseDir(), filepath.Base(cfg.LocalPath), authErr)
 			return authErr
 		}
-		return fmt.Errorf("git clone branch %s: %w", branch, err)
+		return fmt.Errorf("git clone for ref %s: %w", ref, err)
 	}
 	ClearCredentialErrors(stateBaseDir(), filepath.Base(cfg.LocalPath))
 
-	shaOut, _ := exec.Command("git", "-C", cfg.LocalPath, "rev-parse", "HEAD").Output()
+	checkoutCmd := exec.Command("git", "-C", staged, "checkout", "--detach", ref)
+	stderr.Reset()
+	checkoutCmd.Stderr = &stderr
+	if err := checkoutCmd.Run(); err != nil {
+		return fmt.Errorf("git checkout ref %s: %w: %s", ref, err, strings.TrimSpace(stderr.String()))
+	}
+
+	shaOut, _ := exec.Command("git", "-C", staged, "rev-parse", "HEAD").Output()
 	commitSHA := strings.TrimSpace(string(shaOut))
 	if commitSHA == "" {
-		commitSHA = branch
+		commitSHA = ref
 	}
+
+	rollback, commit, err := swapCheckout(staged, cfg.LocalPath)
+	if err != nil {
+		return err
+	}
+	defer rollback()
 
 	if cfg.DeployCommand != "" {
 		logger.Infof("Executing deploy command: %s\n", cfg.DeployCommand)
@@ -329,8 +360,26 @@ func DeployBranch(cfg *config.Config, branch string, status *state.Status) error
 	if len(short) > 7 {
 		short = short[:7]
 	}
+	commit()
 	status.Set(commitSHA, time.Now())
-	logger.Infof("Branch %s deployed at %s\n", branch, short)
+	logger.Infof("Ref %s deployed at %s\n", ref, short)
+	return nil
+}
+
+func validateGitRef(ref string) error {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return fmt.Errorf("git ref cannot be empty")
+	}
+	if len(ref) > 256 {
+		return fmt.Errorf("git ref too long")
+	}
+	if strings.HasPrefix(ref, "-") || strings.Contains(ref, "..") || strings.Contains(ref, "@{") {
+		return fmt.Errorf("git ref contains invalid syntax: %q", ref)
+	}
+	if !gitRefRe.MatchString(ref) {
+		return fmt.Errorf("git ref contains invalid characters: %q", ref)
+	}
 	return nil
 }
 
