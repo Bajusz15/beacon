@@ -90,6 +90,7 @@ func Load() *Config {
 		cfg.RepoURL = getEnvOrPrompt("BEACON_REPO_URL", "Enter the Git repo URL", "https://github.com/yourusername/yourrepo.git")
 		cfg.LocalPath = os.ExpandEnv(getEnvOrPrompt("BEACON_LOCAL_PATH", "Enter the local path for the project", "$HOME/beacon/project"))
 		cfg.SSHKeyPath = getEnvOrPrompt("BEACON_SSH_KEY_PATH", "Enter the SSH key path (optional)", "")
+		cfg.GitTokenName = os.Getenv("BEACON_GIT_TOKEN_NAME")
 		cfg.GitToken = getEnvOrPrompt("BEACON_GIT_TOKEN", "Enter the Git token (optional)", "")
 		ensureDir(cfg.LocalPath)
 	case "docker":

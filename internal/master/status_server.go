@@ -1,12 +1,15 @@
 package master
 
 import (
+	"beacon/internal/config"
+	"beacon/internal/deploy"
 	"context"
 	_ "embed"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"beacon/internal/util"
@@ -19,9 +22,14 @@ const defaultListenAddr = "127.0.0.1"
 
 // StatusServer is an HTTP server that serves the local metrics dashboard.
 type StatusServer struct {
-	cache      *StatusCache
-	port       int
-	listenAddr string
+	deploymentMu        sync.Mutex
+	deploymentJobs      map[string]*deploymentOperation
+	deploymentTags      func(context.Context, *config.Config, int) (deploy.GitHubTagPage, error)
+	deploymentTagExists func(context.Context, *config.Config, string) error
+	deploymentRun       func(context.Context, string, string, bool) error
+	cache               *StatusCache
+	port                int
+	listenAddr          string
 }
 
 // NewStatusServer creates a StatusServer on the given port, bound to 127.0.0.1.

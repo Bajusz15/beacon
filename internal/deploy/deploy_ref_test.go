@@ -69,6 +69,46 @@ func TestDeployRefRejectsUnsafeRefs(t *testing.T) {
 	}
 }
 
+func TestDeployRefFailurePreservesExistingSourceAndState(t *testing.T) {
+	for _, failure := range []string{"checkout", "deploy command"} {
+		t.Run(failure, func(t *testing.T) {
+			repo := t.TempDir()
+			git(t, repo, "init", ".")
+			git(t, repo, "config", "user.email", "test@example.com")
+			git(t, repo, "config", "user.name", "Beacon Test")
+			requireWriteFile(t, filepath.Join(repo, "version.txt"), "replacement\n")
+			git(t, repo, "add", ".")
+			git(t, repo, "commit", "-m", "fixture")
+			ref := gitOutput(t, repo, "rev-parse", "HEAD")
+			home := t.TempDir()
+			t.Setenv("BEACON_HOME", home)
+			path := filepath.Join(t.TempDir(), "checkout")
+			if err := os.MkdirAll(path, 0755); err != nil {
+				t.Fatal(err)
+			}
+			requireWriteFile(t, filepath.Join(path, "version.txt"), "original\n")
+			status := state.NewProjectStatus(home, "test")
+			cfg := &config.Config{RepoURL: repo, LocalPath: path, ProjectName: "test"}
+			if failure == "checkout" {
+				ref = "missing-ref"
+			} else {
+				cfg.DeployCommand = "exit 1"
+			}
+			if err := DeployRef(cfg, ref, status); err == nil {
+				t.Fatal("expected failure")
+			}
+			data, err := os.ReadFile(filepath.Join(path, "version.txt"))
+			if err != nil || string(data) != "original\n" {
+				t.Fatalf("existing source lost: %q, %v", data, err)
+			}
+			last, deployed := status.Get()
+			if last != "" || !deployed.IsZero() {
+				t.Fatal("failed deployment changed state")
+			}
+		})
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
