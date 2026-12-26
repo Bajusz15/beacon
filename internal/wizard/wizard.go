@@ -613,7 +613,7 @@ func (w *Wizard) writeEnvFile(pluginConfigs []plugins.PluginConfig, reportConfig
 	content.WriteString("# Local deployment path\n")
 	content.WriteString("BEACON_LOCAL_PATH=$HOME/beacon/my-project\n\n")
 	content.WriteString("# Deploy command (optional)\n")
-	content.WriteString("# BEACON_DEPLOY_COMMAND=./deploy.sh\n\n")
+	content.WriteString("# BEACON_DEPLOY_CMD=./deploy.sh\n\n")
 	content.WriteString("# Polling interval\n")
 	content.WriteString("BEACON_POLL_INTERVAL=60s\n\n")
 	content.WriteString("# HTTP server port\n")

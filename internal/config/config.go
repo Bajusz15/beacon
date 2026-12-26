@@ -74,12 +74,18 @@ func Load() *Config {
 		projectEnv = "default"
 	}
 
+	// Older bootstrap versions wrote BEACON_DEPLOY_COMMAND; prefer the canonical
+	// key while keeping those existing project files usable.
+	deployCommand := os.Getenv("BEACON_DEPLOY_CMD")
+	if deployCommand == "" {
+		deployCommand = os.Getenv("BEACON_DEPLOY_COMMAND")
+	}
 	cfg := &Config{
 		DeploymentType: deploymentType,
 		PollInterval:   getDurationEnv("BEACON_POLL_INTERVAL", 60*time.Second),
 		Port:           getEnvOrPrompt("BEACON_PORT", "Enter the port to run on", "8080"),
-		DeployCommand:  getEnvOrPrompt("BEACON_DEPLOY_CMD", "Enter the deploy command to run after update (optional)", ""),
-		SecureEnvPath:  getEnvOrPrompt("BEACON_SECURE_ENV_PATH", "Enter secure environment file path (optional)", "$HOME/beacon/project/.env"),
+		DeployCommand:  deployCommand,
+		SecureEnvPath:  secureEnvPath,
 		ProjectName:    projectName,
 		ProjectEnv:     projectEnv,
 		SecretsEnabled: getOptionalBoolEnv("BEACON_SECRETS_ENABLED"),
