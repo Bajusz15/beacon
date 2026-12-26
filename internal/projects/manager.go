@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"beacon/internal/config"
+	"beacon/internal/identity"
 	"beacon/internal/state"
 
 	"github.com/spf13/cobra"
@@ -372,6 +373,9 @@ func (pm *ProjectManager) RemoveProject(projectName string) error {
 		return fmt.Errorf("project '%s' does not exist", projectName)
 	}
 
+	if err := identity.RemoveMasterProject(projectName); err != nil {
+		return err
+	}
 	if err := pm.paths.RemoveProject(projectName); err != nil {
 		return err
 	}

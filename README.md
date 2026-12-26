@@ -380,13 +380,23 @@ Beacon manages your apps end-to-end: clone from Git or pull from Docker, run you
 beacon bootstrap myapp
 ```
 
-The wizard asks for deployment type (Git or Docker), repo URL, tokens, and deploy command. It creates a systemd service and kicks off the first deployment.
+The wizard asks for deployment type (Git or Docker), repo URL, tokens, and deploy
+command, then asks **Start deployment now? [Y/n]**. Press Enter to deploy. Bootstrap
+registers the project with the master, which starts and supervises deployment and
+monitoring workers. It creates no project systemd service and does not restart a
+running master. If deployment is accepted and the master is stopped, it starts the
+master in the background. Use `beacon service install` separately for boot persistence.
 
 ### From a config file
 
 ```bash
 beacon bootstrap myapp -f bootstrap.yml
 ```
+
+File-based bootstrap starts deployment by default. Set `start_deployment: false`
+to register without deploying. Project registration reloads within two seconds,
+including when cloud reporting is disabled. A missing `monitor.yml` stays pending
+until you add it; the master then starts the monitoring child automatically.
 
 **Git:**
 

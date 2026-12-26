@@ -107,12 +107,17 @@ device_id: ""                 # populated after first successful heartbeat
 
 ## Systemd Service
 
-### Automatic Installation
+### Installation
 
-When you run `beacon bootstrap`, it automatically:
-1. Creates `~/.beacon/config.yaml` if it doesn't exist
-2. Installs `beacon-master.service` as a user systemd unit
-3. Enables and starts the service
+Install the single master service explicitly:
+
+```bash
+beacon service install
+```
+
+This installs a user service normally, or a system service when run as root.
+Bootstrap registers projects with the master and never installs systemd units.
+The master supervises deployment watchers and monitoring children as subprocesses.
 
 ### Manual Installation
 
@@ -128,7 +133,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/beacon start
+ExecStart=/usr/local/bin/beacon start --foreground
 Restart=on-failure
 RestartSec=30
 
@@ -270,22 +275,32 @@ beacon bootstrap myproject
 
 The bootstrap process:
 
-1. Prompts: "Send this host's health status to Beacon cloud?" (default: yes)
-2. Creates `~/.beacon/config.yaml` with `cloud_reporting_enabled`
-3. If enabled, installs and starts `beacon-master.service`
+1. Prepares the project's environment and registers it in the local inventory.
+2. Asks **Start deployment now? [Y/n]**; Enter means Yes.
+3. Persists the project and deployment choice in `~/.beacon/config.yaml`.
+4. The running master discovers the registration within two seconds. If deployment
+   was accepted and the master is stopped, bootstrap starts it in the background.
+5. The master starts the deployment watcher immediately and starts monitoring when
+   the project's `monitor.yml` exists. Bootstrap reports the request, not deployment
+   completion; check `beacon status`, the local Projects dashboard, and project logs.
+
+This works with cloud reporting disabled. No project service is created and the
+master is not restarted when another project is added. Previously registered
+projects without `deployment_enabled: true` do not start deploying automatically.
 
 You can control this via bootstrap config file:
 
 ```yaml
 # beacon.bootstrap.yml
-cloud_reporting_enabled: true  # or false to skip
+cloud_reporting_enabled: false  # cloud is independent of local project supervision
+start_deployment: true         # default; false registers without deploying
 ```
 
-Or skip interactively with `--skip-systemd`:
-
-```bash
-beacon bootstrap myproject --skip-systemd
-```
+The old `--skip-systemd`, `--system-service`, and `use_system_service` inputs are
+deprecated compatibility options and do not install services. Use `beacon service
+install` separately to run the master on boot. Existing legacy project units are
+not automatically removed; stop and disable them before switching their projects
+to master-owned deployment.
 
 ## Legacy: agent.yml
 
