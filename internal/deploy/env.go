@@ -11,7 +11,13 @@ import (
 )
 
 func CommandEnv(cfg *config.Config, extra ...string) ([]string, error) {
-	envMap := util.EnvSliceToMap(os.Environ())
+	return CommandEnvWithBase(cfg, os.Environ(), extra...)
+}
+
+// CommandEnvWithBase applies secure environment and secrets to a caller-supplied
+// project environment, without changing the environment of the current process.
+func CommandEnvWithBase(cfg *config.Config, base []string, extra ...string) ([]string, error) {
+	envMap := util.EnvSliceToMap(base)
 
 	secureEnvPath := os.ExpandEnv(cfg.SecureEnvPath)
 	// Older project env files commonly keep the secure env path inline in the

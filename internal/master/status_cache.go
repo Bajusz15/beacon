@@ -44,6 +44,7 @@ type ChildStatus struct {
 	Name       string       `json:"name"`
 	Version    string       `json:"version,omitempty"`
 	Status     string       `json:"status"`
+	Message    string       `json:"message,omitempty"`
 	PID        int          `json:"pid,omitempty"`
 	DeployedAt *time.Time   `json:"deployed_at,omitempty"`
 	Checks     CheckSummary `json:"checks"`
@@ -229,9 +230,6 @@ func (sc *StatusCache) UpdateConfig(cfg *identity.UserConfig) {
 // buildChildren reads IPC health for all children and maps to ChildStatus.
 func (sc *StatusCache) buildChildren() []ChildStatus {
 	readers := sc.pm.GetIPCReaders()
-	if len(readers) == 0 {
-		return nil
-	}
 
 	pids := sc.pm.GetChildPIDs()
 
@@ -242,6 +240,38 @@ func (sc *StatusCache) buildChildren() []ChildStatus {
 			child.PID = pid
 		}
 		children = append(children, child)
+	}
+	sc.mu.RLock()
+	var registered []identity.ProjectConfig
+	if sc.cfg != nil {
+		registered = append(registered, sc.cfg.Projects...)
+	}
+	sc.mu.RUnlock()
+	seen := make(map[string]bool, len(children))
+	for _, child := range children {
+		seen[child.Name] = true
+	}
+	for _, project := range registered {
+		if project.ID == "" || seen[project.ID] {
+			continue
+		}
+		seen[project.ID] = true
+		message := "Waiting for monitoring worker"
+		switch {
+		case project.Enabled != nil && !*project.Enabled:
+			message = "Monitoring disabled"
+		case project.ConfigPath == "":
+			message = "Monitor not configured: no config_path"
+		default:
+			if _, err := os.Stat(project.ConfigPath); err != nil {
+				if os.IsNotExist(err) {
+					message = "Monitor not configured: " + project.ConfigPath + " is missing"
+				} else {
+					message = "Cannot access monitor configuration: " + err.Error()
+				}
+			}
+		}
+		children = append(children, ChildStatus{Name: project.ID, Status: ipc.StatusUnknown, Message: message})
 	}
 	return children
 }

@@ -290,7 +290,7 @@ func renderStatusSystem(sys *master.DeviceMetrics, noColor bool) {
 }
 
 func renderStatusProjects(children []master.ChildStatus, noColor bool) {
-	healthy, warn, down := 0, 0, 0
+	healthy, warn, down, unknown := 0, 0, 0, 0
 	for _, ch := range children {
 		switch ch.Status {
 		case "healthy":
@@ -298,17 +298,21 @@ func renderStatusProjects(children []master.ChildStatus, noColor bool) {
 		case "down":
 			down++
 		default:
-			if ch.Status != "unknown" {
+			if ch.Status == "unknown" {
+				unknown++
+			} else {
 				warn++
 			}
 		}
 	}
 
-	fmt.Printf("%sPROJECTS%s  %s%d healthy%s  %s%d warning%s  %s%d down%s\n",
+	fmt.Printf("%sPROJECTS%s  %d total  %s%d healthy%s  %s%d warning%s  %s%d down%s  %d unknown\n",
 		c(noColor, colorMuted), c(noColor, colorReset),
+		len(children),
 		c(noColor, colorTeal), healthy, c(noColor, colorReset),
 		c(noColor, colorAmber), warn, c(noColor, colorReset),
 		c(noColor, colorRed), down, c(noColor, colorReset),
+		unknown,
 	)
 	fmt.Println()
 
@@ -342,12 +346,16 @@ func renderStatusProjectRow(ch master.ChildStatus, noColor bool) {
 		deployed = fmt.Sprintf("%-21s", "")
 	}
 
-	fmt.Printf("  %s %s%-20s%s %s%-8s%s %s%s%s%s%d/%d checks passing%s\n",
+	checks := fmt.Sprintf("%d/%d checks passing", ch.Checks.Passing, ch.Checks.Total)
+	if ch.Message != "" {
+		checks = ch.Message
+	}
+	fmt.Printf("  %s %s%-20s%s %s%-8s%s %s%s%s%s%s%s\n",
 		dot,
 		c(noColor, nameColor), ch.Name, c(noColor, colorReset),
 		c(noColor, colorSubtle), ch.Version, c(noColor, colorReset),
 		c(noColor, colorSubtle), deployed, c(noColor, colorReset),
-		c(noColor, chkColor), ch.Checks.Passing, ch.Checks.Total, c(noColor, colorReset),
+		c(noColor, chkColor), checks, c(noColor, colorReset),
 	)
 
 	if ch.Checks.Failing == 0 {

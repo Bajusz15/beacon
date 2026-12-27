@@ -949,7 +949,18 @@ func (m *Monitor) commandCheckEnv() ([]string, string) {
 		LocalPath:      os.ExpandEnv(vals["BEACON_LOCAL_PATH"]),
 		SecretsEnabled: optionalBoolValue(vals["BEACON_SECRETS_ENABLED"]),
 	}
-	env, err := deploy.CommandEnv(cfg)
+	if cfg.DeployCommand == "" {
+		cfg.DeployCommand = vals["BEACON_DEPLOY_COMMAND"]
+	}
+	base := util.EnvSliceToMap(os.Environ())
+	for key, value := range vals {
+		base[key] = value
+	}
+	projectEnv := make([]string, 0, len(base))
+	for key, value := range base {
+		projectEnv = append(projectEnv, key+"="+value)
+	}
+	env, err := deploy.CommandEnvWithBase(cfg, projectEnv)
 	if err != nil {
 		logger.Infof("Command check %q: failed to build project environment: %v", projectName, err)
 		return nil, cfg.LocalPath

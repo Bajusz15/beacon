@@ -302,6 +302,35 @@ install` separately to run the master on boot. Existing legacy project units are
 not automatically removed; stop and disable them before switching their projects
 to master-owned deployment.
 
+### Register a project created by older bootstrap
+
+The master reads its project registrations from `~/.beacon/config.yaml`, separately
+from the project inventory. Register an existing project without re-bootstrapping:
+
+```sh
+beacon projects add myapp --location "$HOME/beacon/myapp" \
+  --config-dir "$HOME/.beacon/config/projects/myapp"
+```
+
+This preserves existing project files and any existing enabled/deployment settings.
+A new registration does not enable automatic deployment. The running master reloads
+registrations within two seconds; use the same user and `BEACON_HOME` as the master.
+
+Monitoring also needs `monitor.yml` in that config directory. If it is missing,
+`beacon status` lists the registered project as unknown with "Monitor not configured"
+rather than hiding it. Configure actual health checks before expecting health data.
+You can generate a monitor using `beacon setup-wizard` in a temporary directory,
+review it, then copy `beacon.monitor.yml` into the project's config directory as
+`monitor.yml`. The wizard also writes environment/bootstrap templates; keep them
+separate from an existing project's deployment environment.
+
+Command checks inherit project environment variables, then the secure env file and
+Beacon secrets, without modifying the parent's environment. Legacy
+`BEACON_DEPLOY_COMMAND` is accepted when `BEACON_DEPLOY_CMD` is unset. If a Compose
+check cannot interpolate a required variable, check that the project environment
+points at the intended secure file and that the master user can read it. Do not
+paste secret values into diagnostics.
+
 ## Legacy: agent.yml
 
 For backward compatibility, Beacon still supports the legacy `~/.beacon/config/agent.yml` file:
