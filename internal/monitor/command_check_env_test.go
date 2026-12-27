@@ -1,9 +1,12 @@
 package monitor
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"beacon/internal/util"
 
 	"github.com/stretchr/testify/require"
 )
@@ -36,6 +39,41 @@ func TestCommandCheckEnv_InjectsSecureEnv(t *testing.T) {
 	require.Equal(t, localPath, dir)
 	require.Contains(t, env, "DATABASE_URL=postgres://u:p@db/app")
 	require.Contains(t, env, "JWT_SECRET=s3cret")
+}
+
+func TestCommandCheckEnv_ProjectValuesAndLegacySecureEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BEACON_HOME", home)
+	t.Setenv("DATABASE_URL", "inherited")
+	t.Setenv("PROJECT_ONLY", "parent")
+	projectDir := filepath.Join(home, "config", "projects", "legacy")
+	require.NoError(t, os.MkdirAll(projectDir, 0755))
+	secure := filepath.Join(home, "secure.env")
+	require.NoError(t, os.WriteFile(secure, []byte("DATABASE_URL=secure\nEXPANDED=${PROJECT_ONLY}\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "env"), []byte(
+		"DATABASE_URL=project\nPROJECT_ONLY=child\nBEACON_SECRETS_ENABLED=false\nBEACON_LOCAL_PATH="+projectDir+"\nBEACON_DEPLOY_COMMAND=BEACON_SECURE_ENV_PATH="+secure+" ./deploy.sh\n"), 0600))
+	m := &Monitor{ctx: context.Background(), config: &Config{}, configPath: filepath.Join(projectDir, "monitor.yml")}
+	env, dir := m.commandCheckEnv()
+	require.Equal(t, projectDir, dir)
+	values := util.EnvSliceToMap(env)
+	require.Equal(t, "secure", values["DATABASE_URL"])
+	require.Equal(t, "child", values["PROJECT_ONLY"])
+	require.Equal(t, "child", values["EXPANDED"])
+	result := m.executeCommandCheck(CheckConfig{Cmd: `test "$DATABASE_URL" = secure && test "$PROJECT_ONLY" = child`})
+	require.Equal(t, "up", result.Status, result.Error)
+	require.Equal(t, "inherited", os.Getenv("DATABASE_URL"))
+	require.Equal(t, "parent", os.Getenv("PROJECT_ONLY"))
+}
+
+func TestCommandCheckEnv_DirectProjectEnvironment(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BEACON_HOME", home)
+	projectDir := filepath.Join(home, "config", "projects", "direct")
+	require.NoError(t, os.MkdirAll(projectDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "env"), []byte("DATABASE_URL=project-only\nBEACON_SECRETS_ENABLED=false\n"), 0600))
+	m := &Monitor{ctx: context.Background(), config: &Config{}, configPath: filepath.Join(projectDir, "monitor.yml")}
+	result := m.executeCommandCheck(CheckConfig{Cmd: `test "$DATABASE_URL" = project-only`})
+	require.Equal(t, "up", result.Status, result.Error)
 }
 
 // With no project env file there is nothing project-specific to inject, so the

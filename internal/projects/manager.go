@@ -70,18 +70,19 @@ func createAddCommand(pm *ProjectManager) *cobra.Command {
 	var location, configDir string
 	cmd := &cobra.Command{
 		Use:   "add [project-name]",
-		Short: "Add a project to the inventory",
-		Long:  `Add a project to the inventory manually. Use when migrating or adding projects not created via bootstrap.`,
+		Short: "Register an existing project with inventory and master monitoring",
+		Long:  `Register an existing project without starting deployments. Monitoring begins when its monitor.yml exists. Existing deployment and enabled settings are preserved.`,
 		Example: `  beacon projects add myapp --location ~/beacon/myapp
   beacon projects add myapp --location /path/to/repo --config-dir ~/.beacon/config/projects/myapp`,
 		Args: cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName := args[0]
 			if err := pm.AddProject(projectName, location, configDir); err != nil {
-				fmt.Printf("❌ Failed to add project: %v\n", err)
-				return
+				return fmt.Errorf("add project: %w", err)
 			}
-			fmt.Printf("✅ Project '%s' added to inventory\n", projectName)
+			fmt.Printf("✅ Project '%s' registered with inventory and master monitoring\n", projectName)
+			fmt.Println("Monitoring starts when monitor.yml exists in the project's config directory.")
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&location, "location", "", "Project location (working directory)")
@@ -416,7 +417,10 @@ func (pm *ProjectManager) AddProject(projectName, location, configDir string) er
 		return err
 	}
 	AddProject(inv, projectName, loc, cfgDir)
-	return SaveInventory(invPath, inv)
+	if err := SaveInventory(invPath, inv); err != nil {
+		return err
+	}
+	return identity.AppendProjectIfMissing(projectName, filepath.Join(cfgDir, "monitor.yml"))
 }
 
 // ShowProjectInfo shows detailed information about a project
