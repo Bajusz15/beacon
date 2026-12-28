@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"beacon/internal/cloud"
 	"beacon/internal/ipc"
 	"beacon/internal/logging"
 
@@ -31,6 +32,7 @@ const (
 
 // ClientConfig holds parameters for a tunnel Client.
 type ClientConfig struct {
+	TLSPolicy  cloud.TransportPolicy
 	TunnelID   string
 	Dial       DialTarget
 	CloudURL   string // e.g. "https://beaconinfra.dev/api"
@@ -135,14 +137,11 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 	headers.Set("X-API-Key", c.cfg.APIKey)
 	headers.Set("X-Device-Name", c.cfg.DeviceName)
 
-	dialer := websocket.Dialer{
-		HandshakeTimeout: 15 * time.Second,
-	}
-	conn, _, err := dialer.DialContext(ctx, wsURL, headers)
+	conn, release, err := cloud.DialWebSocket(ctx, wsURL, headers, c.cfg.TLSPolicy, "tunnel:"+c.cfg.TunnelID, 15*time.Second, nil)
 	if err != nil {
-		return fmt.Errorf("dial %s: %w", wsURL, err)
+		return err
 	}
-
+	defer release()
 	c.mu.Lock()
 	c.conn = conn
 	c.connected = true

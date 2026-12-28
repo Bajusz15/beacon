@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- Optional `cloud_tls_policy: require-hybrid` for remote-access cloud HTTP/WSS connections, using Go TLS 1.3 with `X25519MLKEM768`, ordinary certificate verification and no silent fallback. Configure with `beacon cloud transport-policy`; restart to apply to every connection.
+- Redacted per-channel transport diagnostics in local status JSON, bounded failure auditing, and terminal gateway-origin validation. See [transport documentation](docs/POST_QUANTUM_TRANSPORT.md). Production path verification remains pending; VPN routing is outside this slice.
 - **Beacon VPN (WireGuard)** — peer-to-peer encrypted tunnel between Beacon devices.
   BeaconInfra acts only as a key/endpoint coordinator; VPN traffic never transits the cloud.
   - `beacon vpn enable` — configure device as exit node

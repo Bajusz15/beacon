@@ -201,6 +201,10 @@ serves a local dashboard, and sends heartbeats to BeaconInfra cloud.
 
 By default the process detaches from the terminal. Use --foreground to keep it
 in the foreground (useful for systemd, Docker, or debugging).`,
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		_, err := identity.LoadUserConfig()
+		return err
+	},
 	Run: func(cmd *cobra.Command, args []string) {
 		foreground, _ := cmd.Flags().GetBool("foreground")
 

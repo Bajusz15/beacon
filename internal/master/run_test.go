@@ -420,3 +420,13 @@ func TestUserConfigPath_createsDirectory(t *testing.T) {
 	_, err = os.Stat(filepath.Dir(p))
 	require.NoError(t, err)
 }
+
+func TestHeartbeatStrictPolicyRefusesPlaintext(t *testing.T) {
+	var seen atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen.Add(1) }))
+	defer server.Close()
+	cfg := &identity.UserConfig{CloudURL: server.URL, APIKey: "fixture-secret", CloudTLSPolicy: cloud.RequireHybrid}
+	err := sendCloudHeartbeat(context.Background(), nil, cfg, "fixture", nil, nil, nil)
+	require.Error(t, err)
+	require.Zero(t, seen.Load())
+}

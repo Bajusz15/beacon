@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"beacon/internal/cloud"
 	"beacon/internal/ipc"
 
 	"github.com/gorilla/websocket"
@@ -166,5 +167,15 @@ func TestClientRunCancellationJoinsHealthWriter(t *testing.T) {
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTunnelStrictPolicyRefusesPlaintext(t *testing.T) {
+	c := NewClient(ClientConfig{TunnelID: "home", CloudURL: "http://127.0.0.1:1/api", APIKey: "fixture-secret", TLSPolicy: cloud.RequireHybrid})
+	if err := c.connectAndServe(context.Background()); err == nil || !strings.Contains(err.Error(), "requires encrypted transport") {
+		t.Fatalf("unexpected result: %v", err)
+	}
+	if c.isConnected() {
+		t.Fatal("strict plaintext tunnel marked connected")
 	}
 }

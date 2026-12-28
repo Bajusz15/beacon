@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"beacon/internal/cloud"
+
 	"github.com/creack/pty"
 	"github.com/gorilla/websocket"
 )
@@ -56,11 +58,14 @@ func RunSession(cfg RunConfig) error {
 	if n := strings.TrimSpace(cfg.DeviceName); n != "" {
 		h.Set("X-Device-Name", n)
 	}
-	dialer := websocket.Dialer{HandshakeTimeout: 20 * time.Second, Proxy: http.ProxyFromEnvironment}
-	conn, _, err := dialer.Dial(cfg.WSURL, h)
-	if err != nil {
-		return fmt.Errorf("dial terminal websocket: %w", err)
+	if err := cloud.ValidateTerminalOrigin(cfg.WSURL, cfg.GatewayURL); err != nil {
+		return err
 	}
+	conn, release, err := cloud.DialWebSocket(context.Background(), cfg.WSURL, h, cfg.TLSPolicy, "terminal", 20*time.Second, http.ProxyFromEnvironment)
+	if err != nil {
+		return err
+	}
+	defer release()
 	defer func() { _ = conn.Close() }()
 
 	shell, err := safeShell()

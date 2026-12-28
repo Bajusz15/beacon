@@ -1,6 +1,8 @@
 package master
 
 import (
+	"beacon/internal/cloud"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -228,4 +230,9 @@ func remoteaccessTestComputeProof(key []byte, nonce, action, sessionID string) [
 	mac.Write([]byte{0})
 	mac.Write([]byte(sessionID))
 	return mac.Sum(nil)
+}
+
+func TestControlStrictPolicyRefusesPlaintext(t *testing.T) {
+	err := runAgentControl(context.Background(), "ws://127.0.0.1:1/api", "fixture-secret", "fixture", "", nil, cloud.RequireHybrid)
+	require.ErrorContains(t, err, "requires encrypted transport")
 }

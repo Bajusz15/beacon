@@ -397,7 +397,7 @@ func (d *CommandDispatcher) dispatchTunnelConnect(cmd HeartbeatCommand) {
 		d.recordResult(cmd.ID, ipc.ResultFailed, "API key not configured")
 		return
 	}
-	err = d.tm.EnsureStarted(*found, uc.EffectiveCloudAPIBase(), apiKey, name)
+	err = d.tm.EnsureStarted(*found, uc.EffectiveCloudAPIBase(), apiKey, name, uc.CloudTLSPolicy)
 	if err != nil {
 		d.recordResult(cmd.ID, ipc.ResultFailed, err.Error())
 		return
@@ -557,7 +557,7 @@ func (d *CommandDispatcher) dispatchTerminalOpen(cmd HeartbeatCommand) {
 		}
 	}
 	go func() {
-		err := terminal.RunSession(terminal.RunConfig{WSURL: strings.TrimSpace(ws), APIKey: apiKey, DeviceName: name, CommandID: cmd.ID})
+		err := terminal.RunSession(terminal.RunConfig{TLSPolicy: uc.CloudTLSPolicy, GatewayURL: uc.EffectiveCloudAPIBase(), WSURL: strings.TrimSpace(ws), APIKey: apiKey, DeviceName: name, CommandID: cmd.ID})
 		if err != nil {
 			d.recordResult(cmd.ID, ipc.ResultFailed, err.Error())
 			return

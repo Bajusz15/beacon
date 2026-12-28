@@ -16,21 +16,22 @@ import (
 
 // UserConfig is ~/.beacon/config.yaml (v2 identity).
 type UserConfig struct {
-	APIKey                string          `yaml:"api_key,omitempty"`
-	CloudURL              string          `yaml:"cloud_url,omitempty"`
-	DeviceName            string          `yaml:"device_name,omitempty"`
-	HeartbeatInterval     int             `yaml:"heartbeat_interval,omitempty"`
-	CloudReportingEnabled bool            `yaml:"cloud_reporting_enabled"`
-	DeviceID              string          `yaml:"device_id,omitempty"`
-	MetricsPort           int             `yaml:"metrics_port,omitempty"`
-	MetricsListenAddr     string          `yaml:"metrics_listen_addr,omitempty"` // default "127.0.0.1"; set "0.0.0.0" for Docker
-	LogLevel              string          `yaml:"log_level,omitempty"`           // debug|info|warn|error; default "info"
-	Projects              []ProjectConfig `yaml:"projects,omitempty"`
-	Tunnels               []TunnelConfig  `yaml:"tunnels,omitempty"`
-	VPN                   *VPNConfig      `yaml:"vpn,omitempty"`
-	Backup                *BackupConfig   `yaml:"backup,omitempty"`
-	Storage               *StorageConfig  `yaml:"storage,omitempty"`
-	AllowedRemoteCommands []string        `yaml:"allowed_remote_commands,omitempty"`
+	APIKey                string                `yaml:"api_key,omitempty"`
+	CloudTLSPolicy        cloud.TransportPolicy `yaml:"cloud_tls_policy,omitempty"`
+	CloudURL              string                `yaml:"cloud_url,omitempty"`
+	DeviceName            string                `yaml:"device_name,omitempty"`
+	HeartbeatInterval     int                   `yaml:"heartbeat_interval,omitempty"`
+	CloudReportingEnabled bool                  `yaml:"cloud_reporting_enabled"`
+	DeviceID              string                `yaml:"device_id,omitempty"`
+	MetricsPort           int                   `yaml:"metrics_port,omitempty"`
+	MetricsListenAddr     string                `yaml:"metrics_listen_addr,omitempty"` // default "127.0.0.1"; set "0.0.0.0" for Docker
+	LogLevel              string                `yaml:"log_level,omitempty"`           // debug|info|warn|error; default "info"
+	Projects              []ProjectConfig       `yaml:"projects,omitempty"`
+	Tunnels               []TunnelConfig        `yaml:"tunnels,omitempty"`
+	VPN                   *VPNConfig            `yaml:"vpn,omitempty"`
+	Backup                *BackupConfig         `yaml:"backup,omitempty"`
+	Storage               *StorageConfig        `yaml:"storage,omitempty"`
+	AllowedRemoteCommands []string              `yaml:"allowed_remote_commands,omitempty"`
 	// SystemMetrics configures host metrics sent with cloud heartbeats (~/.beacon/config.yaml only).
 	// Per-project monitor.yml should not duplicate this; omit system_metrics there.
 	SystemMetrics *UserSystemMetricsConfig `yaml:"system_metrics,omitempty"`
@@ -166,6 +167,9 @@ func LoadUserConfig() (*UserConfig, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cloud_url: %w", err)
 		}
+	}
+	if err := cloud.ValidateTransportPolicy(string(f.CloudTLSPolicy), f.EffectiveCloudAPIBase()); err != nil {
+		return nil, err
 	}
 	return &f, nil
 }
@@ -740,10 +744,16 @@ func readExistingUserConfig(p string) (*UserConfig, error) {
 			return nil, fmt.Errorf("cloud_url: %w", err)
 		}
 	}
+	if err := cloud.ValidateTransportPolicy(string(f.CloudTLSPolicy), f.EffectiveCloudAPIBase()); err != nil {
+		return nil, err
+	}
 	return &f, nil
 }
 
 func saveUserConfig(p string, f *UserConfig) error {
+	if err := cloud.ValidateTransportPolicy(string(f.CloudTLSPolicy), f.EffectiveCloudAPIBase()); err != nil {
+		return err
+	}
 	dir := filepath.Dir(p)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
