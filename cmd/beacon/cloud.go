@@ -77,8 +77,8 @@ Or: BEACON_API_KEY=bci_live_... beacon cloud login`,
 				return err
 			}
 			audit.Log(audit.Event{Action: "cloud_transport_policy", Source: "cli", Status: "executed", Detail: string(policy)})
-			fmt.Fprintf(cmd.OutOrStdout(), "Cloud TLS policy saved: %s. Restart Beacon to apply it to every connection.\n", policy)
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Cloud TLS policy saved: %s. Restart Beacon to apply it to every connection.\n", policy)
+			return err
 		},
 	}
 	root.AddCommand(loginCmd, logoutCmd, policyCmd)

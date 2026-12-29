@@ -58,10 +58,11 @@ func RunSession(cfg RunConfig) error {
 	if n := strings.TrimSpace(cfg.DeviceName); n != "" {
 		h.Set("X-Device-Name", n)
 	}
-	if err := cloud.ValidateTerminalOrigin(cfg.WSURL, cfg.GatewayURL); err != nil {
+	destination, err := cloud.TerminalWebSocketURL(cfg.WSURL, cfg.GatewayURL)
+	if err != nil {
 		return err
 	}
-	conn, release, err := cloud.DialWebSocket(context.Background(), cfg.WSURL, h, cfg.TLSPolicy, "terminal", 20*time.Second, http.ProxyFromEnvironment)
+	conn, release, err := cloud.DialWebSocket(context.Background(), destination, h, cfg.TLSPolicy, "terminal", 20*time.Second, http.ProxyFromEnvironment)
 	if err != nil {
 		return err
 	}

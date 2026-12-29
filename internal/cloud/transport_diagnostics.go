@@ -44,7 +44,7 @@ func (d *Diagnostics) begin(channel string, p TransportPolicy) uint64 {
 	// Bound diagnostics even if configured tunnel identifiers change repeatedly.
 	if _, ok := d.entries[channel]; !ok && len(d.entries) >= 64 {
 		oldest := ""
-		var generation uint64 = ^uint64(0)
+		generation := ^uint64(0)
 		for key, v := range d.entries {
 			if v.ConnectionID < generation {
 				oldest = key

@@ -227,3 +227,26 @@ func ValidateTerminalOrigin(raw, gateway string) error {
 	}
 	return nil
 }
+
+// TerminalWebSocketURL retains the command's session path/query but constructs
+// the network destination from local gateway configuration, never the command.
+func TerminalWebSocketURL(raw, gateway string) (string, error) {
+	if err := ValidateTerminalOrigin(raw, gateway); err != nil {
+		return "", err
+	}
+	command, err := url.Parse(raw)
+	if err != nil || command.User != nil || command.Fragment != "" {
+		return "", transportError("invalid terminal URL", nil)
+	}
+	base, err := NormalizeGatewayURL(gateway)
+	if err != nil {
+		return "", transportError("invalid gateway URL", nil)
+	}
+	configured, _ := url.Parse(base)
+	scheme := "wss"
+	if configured.Scheme == "http" {
+		scheme = "ws"
+	}
+	destination := url.URL{Scheme: scheme, Host: configured.Host, Path: command.Path, RawPath: command.RawPath, RawQuery: command.RawQuery}
+	return destination.String(), nil
+}

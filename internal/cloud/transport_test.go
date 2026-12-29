@@ -208,7 +208,7 @@ func TestCertificateValidationAndRedirectBoundaries(t *testing.T) {
 	var targetSeen atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { targetSeen.Add(1) }))
 	defer target.Close()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, 302) }))
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, http.StatusFound) }))
 	defer s.Close()
 	c, err := NewHTTPClient(Compatible, "redirect", time.Second)
 	require.NoError(t, err)
@@ -240,7 +240,7 @@ func TestStrictDoesNotResumeAndCancellation(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	cfg, _ := transportTLS(RequireHybrid)
 	cfg.RootCAs = trust(s)
-	_, _, err = dialWebSocket(ctx, "wss"+strings.TrimPrefix(s.URL, "https"), nil, RequireHybrid, "cancelled_ws", time.Second, nil, cfg)
+	_, _, err = dialWebSocket(ctx, "wss"+strings.TrimPrefix(s.URL, "https"), nil, RequireHybrid, "canceled_ws", time.Second, nil, cfg)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -311,7 +311,7 @@ func TestWebSocketPreservesProxyCallback(t *testing.T) {
 		require.Equal(t, http.MethodConnect, r.Method)
 		upstream, err := net.DialTimeout("tcp", r.Host, time.Second)
 		if err != nil {
-			http.Error(w, "connect failed", 502)
+			http.Error(w, "connect failed", http.StatusBadGateway)
 			return
 		}
 		client, _, err := w.(http.Hijacker).Hijack()
@@ -358,4 +358,14 @@ func TestStrictFailureAuditIsBoundedAndRedacted(t *testing.T) {
 	require.Equal(t, 2, strings.Count(string(raw), "required hybrid cloud connection failed"))
 	require.NotContains(t, string(raw), "token=")
 	require.NotContains(t, string(raw), "wss://")
+}
+
+func TestTerminalDestinationUsesConfiguredOrigin(t *testing.T) {
+	destination, err := TerminalWebSocketURL("wss://GATEWAY.test:443/api/terminal/ws?token=fixture", "https://gateway.test/api")
+	require.NoError(t, err)
+	require.Equal(t, "wss://gateway.test/api/terminal/ws?token=fixture", destination)
+	_, err = TerminalWebSocketURL("wss://attacker.test/api/terminal/ws?token=fixture", "https://gateway.test/api")
+	require.Error(t, err)
+	_, err = TerminalWebSocketURL("wss://user:password@gateway.test/ws", "https://gateway.test/api")
+	require.Error(t, err)
 }
