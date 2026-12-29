@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- Agent build and CI toolchain pinned to Go 1.26.12 for the HTTP standard-library security fixes reported by govulncheck.
 - Optional `cloud_tls_policy: require-hybrid` for remote-access cloud HTTP/WSS connections, using Go TLS 1.3 with `X25519MLKEM768`, ordinary certificate verification and no silent fallback. Configure with `beacon cloud transport-policy`; restart to apply to every connection.
 - Redacted per-channel transport diagnostics in local status JSON, bounded failure auditing, and terminal gateway-origin validation. See [transport documentation](docs/POST_QUANTUM_TRANSPORT.md). Production path verification remains pending; VPN routing is outside this slice.
 - **Beacon VPN (WireGuard)** — peer-to-peer encrypted tunnel between Beacon devices.
