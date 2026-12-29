@@ -536,3 +536,27 @@ func TestGatewayLoginPersistsAndSwitchesIdentity(t *testing.T) {
 	require.Equal(t, "home", cfg.DeviceName)
 	require.Equal(t, "https://second.example.com/api", cfg.EffectiveCloudAPIBase())
 }
+
+func TestCloudTransportPolicyValidation(t *testing.T) {
+	t.Setenv("BEACON_HOME", t.TempDir())
+	path, err := UserConfigPath()
+	require.NoError(t, err)
+	for _, raw := range []string{
+		"cloud_tls_policy: invalid\n",
+		"cloud_tls_policy: require-hybrid\ncloud_url: http://127.0.0.1:8080/api\n",
+	} {
+		require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
+		_, err := LoadUserConfig()
+		require.Error(t, err)
+	}
+	require.NoError(t, os.WriteFile(path, []byte("cloud_tls_policy: require-hybrid\ncloud_url: https://gateway.test/api\n"), 0600))
+	cfg, err := LoadUserConfig()
+	require.NoError(t, err)
+	require.EqualValues(t, "require-hybrid", cfg.CloudTLSPolicy)
+	require.NoError(t, cfg.Save())
+	cfg, err = LoadUserConfig()
+	require.NoError(t, err)
+	require.EqualValues(t, "require-hybrid", cfg.CloudTLSPolicy)
+	cfg.CloudTLSPolicy = "typo"
+	require.Error(t, cfg.Save())
+}

@@ -705,3 +705,7 @@ for remote machines.
 Cloning happens before replacing a working checkout. A failed deployment command
 restores that checkout, but does not reverse database migrations or external
 changes made by your deployment script.
+
+## Remote-access transport policy
+
+See [hybrid TLS configuration and diagnostics](docs/POST_QUANTUM_TRANSPORT.md) for the optional strict agent-to-gateway policy and its deployment boundaries.

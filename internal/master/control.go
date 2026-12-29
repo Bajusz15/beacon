@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"beacon/internal/audit"
+	"beacon/internal/cloud"
 	"beacon/internal/identity"
 	"beacon/internal/remoteaccess"
 
@@ -76,7 +76,7 @@ func startAgentControl(ctx context.Context, uc *identity.UserConfig, dispatcher 
 			default:
 			}
 
-			err := runAgentControl(ctx, base, apiKey, deviceName, deviceID, dispatcher)
+			err := runAgentControl(ctx, base, apiKey, deviceName, deviceID, dispatcher, uc.CloudTLSPolicy)
 			if ctx.Err() != nil {
 				return
 			}
@@ -94,7 +94,7 @@ func startAgentControl(ctx context.Context, uc *identity.UserConfig, dispatcher 
 	}()
 }
 
-func runAgentControl(ctx context.Context, base, apiKey, deviceName, deviceID string, dispatcher *CommandDispatcher) error {
+func runAgentControl(ctx context.Context, base, apiKey, deviceName, deviceID string, dispatcher *CommandDispatcher, policy cloud.TransportPolicy) error {
 	headers := http.Header{}
 	headers.Set("X-API-Key", apiKey)
 	headers.Set("X-Device-Name", deviceName)
@@ -102,19 +102,11 @@ func runAgentControl(ctx context.Context, base, apiKey, deviceName, deviceID str
 		headers.Set("X-Device-ID", deviceID)
 	}
 
-	dialer := websocket.Dialer{
-		HandshakeTimeout: controlHandshakeTimeout,
-		Proxy:            http.ProxyFromEnvironment,
-	}
-	conn, resp, err := dialer.DialContext(ctx, base+"/agent/control/ws", headers)
+	conn, release, err := cloud.DialWebSocket(ctx, base+"/agent/control/ws", headers, policy, "control", controlHandshakeTimeout, http.ProxyFromEnvironment)
 	if err != nil {
-		if resp != nil {
-			defer func() { _ = resp.Body.Close() }()
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-			return fmt.Errorf("dial: %w (status=%d body=%q)", err, resp.StatusCode, strings.TrimSpace(string(body)))
-		}
-		return fmt.Errorf("dial: %w", err)
+		return err
 	}
+	defer release()
 	defer func() { _ = conn.Close() }()
 	logger.Infof("Agent control socket connected")
 

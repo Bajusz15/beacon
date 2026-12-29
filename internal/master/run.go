@@ -197,8 +197,8 @@ func Run(ctx context.Context) {
 
 	uc, err := identity.LoadUserConfig()
 	if err != nil {
-		logger.Infof("Failed to load config: %v", err)
-		uc = nil
+		logger.Infof("Refusing to start with invalid device configuration: %v", err)
+		return
 	}
 	if uc == nil {
 		logger.Infof("No config found — running auto-init (equivalent to `beacon init`)")
@@ -419,7 +419,7 @@ func initTunnelManager(ctx context.Context, uc *identity.UserConfig) *tunnel.Tun
 			logger.Infof("Tunnel %s skipped (limit: %d active tunnels)", t.ID, tunnel.MaxActiveTunnels)
 			continue
 		}
-		if err := tm.EnsureStarted(t, uc.EffectiveCloudAPIBase(), apiKey, deviceName); err != nil {
+		if err := tm.EnsureStarted(t, uc.EffectiveCloudAPIBase(), apiKey, deviceName, uc.CloudTLSPolicy); err != nil {
 			logger.Infof("Tunnel %s failed to start: %v", t.ID, err)
 		} else {
 			started++
@@ -595,7 +595,11 @@ func sendCloudHeartbeat(ctx context.Context, h *heartbeatLoop, cfg *identity.Use
 	req.Header.Set("Content-Type", "application/json")
 	setAuthHeaders(req, token)
 
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: cloud.RejectGatewayRedirect}
+	client, err := cloud.NewHTTPClient(cfg.CloudTLSPolicy, "heartbeat", 45*time.Second)
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

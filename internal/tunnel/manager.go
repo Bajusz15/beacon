@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"beacon/internal/cloud"
 	"beacon/internal/identity"
 	"beacon/internal/ipc"
 	"beacon/internal/logging"
@@ -60,15 +61,18 @@ func NewTunnelManager(ctx context.Context) (*TunnelManager, error) {
 }
 
 // EnsureStarted starts a single tunnel if not already running (for piggyback tunnel_connect).
-func (tm *TunnelManager) EnsureStarted(t identity.TunnelConfig, cloudURL, apiKey, deviceName string) error {
+func (tm *TunnelManager) EnsureStarted(t identity.TunnelConfig, cloudURL, apiKey, deviceName string, policy cloud.TransportPolicy) error {
+	if err := cloud.ValidateTransportPolicy(string(policy), cloudURL); err != nil {
+		return err
+	}
 	if !isTunnelEnabled(t) {
 		return fmt.Errorf("tunnel %q is disabled or invalid", t.ID)
 	}
-	tm.start(t, cloudURL, apiKey, deviceName)
+	tm.start(t, cloudURL, apiKey, deviceName, policy)
 	return nil
 }
 
-func (tm *TunnelManager) start(t identity.TunnelConfig, cloudURL, apiKey, deviceName string) {
+func (tm *TunnelManager) start(t identity.TunnelConfig, cloudURL, apiKey, deviceName string, policy cloud.TransportPolicy) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
@@ -89,6 +93,7 @@ func (tm *TunnelManager) start(t identity.TunnelConfig, cloudURL, apiKey, device
 	ipcDir := filepath.Join(tm.ipcBase, "tunnel-"+t.ID)
 
 	client := NewClient(ClientConfig{
+		TLSPolicy:  policy,
 		TunnelID:   t.ID,
 		Dial:       DialTarget{Protocol: proto, Host: host, Port: port},
 		CloudURL:   cloudURL,
@@ -134,7 +139,7 @@ func (tm *TunnelManager) GetTunnelStatuses() []TunnelStatus {
 	statuses := make([]TunnelStatus, 0, len(tm.tunnels))
 	for id, mt := range tm.tunnels {
 		status := "reconnecting"
-		if mt.client.connected {
+		if mt.client.isConnected() {
 			status = "connected"
 		}
 		proto, host, port, _ := mt.cfg.EffectiveUpstream()

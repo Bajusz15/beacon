@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"beacon/internal/backup"
+	"beacon/internal/cloud"
 	"beacon/internal/identity"
 	"beacon/internal/ipc"
 	"beacon/internal/tunnel"
@@ -70,16 +71,17 @@ type TunnelStatusInfo struct {
 // StatusSnapshot is the full /api/status response body.
 // Shared between the HTTP server and CLI deserialization.
 type StatusSnapshot struct {
-	Version  string             `json:"version"`
-	Master   MasterInfo         `json:"master"`
-	Device   DeviceInfo         `json:"device"`
-	System   DeviceMetrics      `json:"system"`
-	Children []ChildStatus      `json:"projects"`
-	Tunnels  []TunnelStatusInfo `json:"tunnels,omitempty"`
-	VPN      *vpn.Status        `json:"vpn,omitempty"`
-	Backup   *backup.Status     `json:"backup,omitempty"`
-	Events   []Event            `json:"events"`
-	Cloud    CloudStatus        `json:"cloud"`
+	CloudTransport []cloud.TransportObservation `json:"cloud_transport"`
+	Version        string                       `json:"version"`
+	Master         MasterInfo                   `json:"master"`
+	Device         DeviceInfo                   `json:"device"`
+	System         DeviceMetrics                `json:"system"`
+	Children       []ChildStatus                `json:"projects"`
+	Tunnels        []TunnelStatusInfo           `json:"tunnels,omitempty"`
+	VPN            *vpn.Status                  `json:"vpn,omitempty"`
+	Backup         *backup.Status               `json:"backup,omitempty"`
+	Events         []Event                      `json:"events"`
+	Cloud          CloudStatus                  `json:"cloud"`
 }
 
 // StatusCache holds the latest snapshot, refreshed every 10 seconds.
@@ -170,7 +172,9 @@ func (sc *StatusCache) Refresh() {
 func (sc *StatusCache) Get() StatusSnapshot {
 	sc.mu.RLock()
 	defer sc.mu.RUnlock()
-	return sc.snapshot
+	snap := sc.snapshot
+	snap.CloudTransport = cloud.TransportDiagnostics.Snapshot()
+	return snap
 }
 
 // UpdateCloudSync marks a successful cloud heartbeat.

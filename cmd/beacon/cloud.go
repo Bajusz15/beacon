@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 
+	"beacon/internal/audit"
+	"beacon/internal/cloud"
 	"beacon/internal/identity"
 	"beacon/internal/remoteaccess"
 
@@ -54,7 +56,32 @@ Or: BEACON_API_KEY=bci_live_... beacon cloud login`,
 		Use:   "cloud",
 		Short: "BeaconInfra cloud credentials",
 	}
-	root.AddCommand(loginCmd, logoutCmd)
+	policyCmd := &cobra.Command{
+		Use:   "transport-policy <compatible|require-hybrid>",
+		Short: "Set cloud TLS policy (restart Beacon to apply to every connection)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			policy, err := cloud.ParseTransportPolicy(args[0])
+			if err != nil {
+				return err
+			}
+			cfg, err := identity.LoadUserConfig()
+			if err != nil {
+				return err
+			}
+			if cfg == nil {
+				return fmt.Errorf("run beacon init first")
+			}
+			cfg.CloudTLSPolicy = policy
+			if err := cfg.Save(); err != nil {
+				return err
+			}
+			audit.Log(audit.Event{Action: "cloud_transport_policy", Source: "cli", Status: "executed", Detail: string(policy)})
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Cloud TLS policy saved: %s. Restart Beacon to apply it to every connection.\n", policy)
+			return err
+		},
+	}
+	root.AddCommand(loginCmd, logoutCmd, policyCmd)
 	return root
 }
 
