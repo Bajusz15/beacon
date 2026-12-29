@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,6 +46,10 @@ func safeShell() (string, error) {
 
 // RunSession dials the cloud terminal WebSocket and relays a local shell until disconnect.
 func RunSession(cfg RunConfig) error {
+	return runSession(cfg, 5*time.Minute)
+}
+
+func runSession(cfg RunConfig, readIdleTimeout time.Duration) error {
 	if strings.TrimSpace(cfg.WSURL) == "" {
 		return fmt.Errorf("ws_url is required")
 	}
@@ -86,10 +89,16 @@ func RunSession(cfg RunConfig) error {
 	defer func() { _ = c.Process.Kill() }()
 	_ = pty.Setsize(ptmx, &pty.Winsize{Rows: 40, Cols: 120})
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	var once sync.Once
-	finish := func() { once.Do(cancel) }
+	finish := func() {
+		once.Do(func() {
+			// Unblock both relay loops when either side disconnects or times out.
+			_ = conn.Close()
+			_ = c.Process.Kill()
+			_ = ptmx.Close()
+		})
+	}
+	defer finish()
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -119,12 +128,7 @@ func RunSession(cfg RunConfig) error {
 		defer wg.Done()
 		defer finish()
 		for {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-			_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+			_ = conn.SetReadDeadline(time.Now().Add(readIdleTimeout))
 			mt, p, rerr := conn.ReadMessage()
 			if rerr != nil {
 				return
@@ -147,5 +151,6 @@ func RunSession(cfg RunConfig) error {
 	}()
 
 	wg.Wait()
+	_ = c.Wait()
 	return nil
 }
